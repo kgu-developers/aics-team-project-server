@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -32,6 +36,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.mockito.ArgumentCaptor;
 
 import kgu.developers.admin.export.application.ExportSheetProvider;
 import kgu.developers.admin.export.application.SectionExportFacade;
@@ -44,6 +51,7 @@ class SectionExportTest {
 
     private static final String URL = "/api/v1/admin/exports?year=2026&semester=FALL";
     private final SectionQueryService sections = mock(SectionQueryService.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final TestProvider meeting = new TestProvider("meeting");
     private final TestProvider students = new TestProvider("students");
     private SectionExportFacade facade;
@@ -53,7 +61,8 @@ class SectionExportTest {
     void setUp() {
         List<SectionDetail> owned = List.of(section(1L));
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(owned);
-        facade = new SectionExportFacade(sections, List.of(students, meeting), Clock.systemUTC());
+        given(sections.isActiveSectionOwnedByProfessor(anyLong(), eq("professor"))).willReturn(true);
+        facade = new SectionExportFacade(sections, List.of(students, meeting), Clock.systemUTC(), transactions);
         mvc = MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade))
                 .setControllerAdvice(new GlobalExceptionHandler(event -> { }))
                 .build();
@@ -95,12 +104,71 @@ class SectionExportTest {
     }
 
     @Test
+    void checksAuthorityAndReadsEachProviderInANewReadOnlySnapshot() throws Exception {
+        var output = new ByteArrayOutputStream();
+        facade.download(2026, SemesterType.FALL, null, List.of("meeting"), "professor").writeTo(output);
+
+        var definitions = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactions, times(2)).getTransaction(definitions.capture());
+        assertThat(definitions.getAllValues()).allSatisfy(definition -> {
+            assertThat(definition.isReadOnly()).isTrue();
+            assertThat(definition.getIsolationLevel()).isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        });
+    }
+
+    @Test
+    void reassignmentAfterRequestDeniesProviderBeforeReadingData() {
+        var download = facade.download(2026, SemesterType.FALL, null, List.of("meeting"), "professor");
+        given(sections.isActiveSectionOwnedByProfessor(1L, "professor")).willReturn(false);
+        var output = new ByteArrayOutputStream();
+
+        assertThatThrownBy(() -> download.writeTo(output)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(meeting.workbook).isNull();
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+            .doesNotContain("PK\u0005\u0006");
+    }
+
+    @Test
+    void reassignmentBetweenProvidersPreventsLaterSheetReads() {
+        given(sections.isActiveSectionOwnedByProfessor(1L, "professor")).willReturn(true, false);
+        var output = new ByteArrayOutputStream();
+
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+            .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(meeting.workbook).isNotNull();
+        assertThat(students.workbook).isNull();
+        assertClosed(meeting);
+    }
+
+    @Test
+    void reassignmentBeforeFilePhasePreventsFileReads() {
+        boolean[] called = {false};
+        TestProvider files = new TestProvider("files") {
+            @Override
+            public void writeFiles(java.util.zip.ZipOutputStream zip, String folder, Long sectionId) {
+                called[0] = true;
+            }
+        };
+        var exporter = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions);
+        var download = exporter.download(2026, SemesterType.FALL, null, null, "professor");
+        given(sections.isActiveSectionOwnedByProfessor(1L, "professor")).willReturn(true, false);
+        var output = new ByteArrayOutputStream();
+
+        assertThatThrownBy(() -> download.writeTo(output)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(files.workbook).isNotNull();
+        assertThat(called[0]).isFalse();
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+            .doesNotContain("PK\u0005\u0006");
+    }
+
+    @Test
     void rejectsEmptyRegistryAndDuplicateOrBlankKeys() {
-        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(), Clock.systemUTC())
+        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(), Clock.systemUTC(), transactions)
                 .download(2026, SemesterType.FALL, null, null, "professor")).isInstanceOf(CustomException.class);
-        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(meeting, meeting), Clock.systemUTC()))
+        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(meeting, meeting), Clock.systemUTC(), transactions))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(new TestProvider(" ")), Clock.systemUTC()))
+        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(new TestProvider(" ")), Clock.systemUTC(), transactions))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -113,7 +181,7 @@ class SectionExportTest {
                 throw new IllegalStateException("provider failure");
             }
         };
-        SectionExportFacade failing = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC());
+        SectionExportFacade failing = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC(), transactions);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> failing.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
                 .isInstanceOf(IllegalStateException.class);
@@ -168,7 +236,7 @@ class SectionExportTest {
                 zip.closeEntry();
             }
         };
-        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(students, files), Clock.systemUTC());
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(students, files), Clock.systemUTC(), transactions);
         ByteArrayOutputStream excluded = new ByteArrayOutputStream();
         exporter.download(2026, SemesterType.FALL, null, List.of("students"), "professor").writeTo(excluded);
         assertThat(calls[0]).isZero();
@@ -197,7 +265,7 @@ class SectionExportTest {
                 throw new IOException("file download failed");
             }
         };
-        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC());
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC(), transactions);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
                 .isInstanceOf(IOException.class).hasMessage("file download failed");

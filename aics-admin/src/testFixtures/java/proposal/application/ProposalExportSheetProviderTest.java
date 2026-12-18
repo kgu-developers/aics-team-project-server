@@ -27,21 +27,24 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class ProposalExportSheetProviderTest {
     private final ProposalExportQueryService query = mock(ProposalExportQueryService.class);
     private final SectionQueryService sections = mock(SectionQueryService.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ProposalExportSheetProvider provider = new ProposalExportSheetProvider(query);
     private final ExportSheetProvider other = new ExportSheetProvider() {
         public String key() { return "other"; }
         public void write(Workbook workbook, Long sectionId) { workbook.createSheet("다른 항목"); }
     };
-    private final SectionExportFacade facade = new SectionExportFacade(sections, List.of(provider, other), Clock.systemUTC());
+    private final SectionExportFacade facade = new SectionExportFacade(sections, List.of(provider, other), Clock.systemUTC(), transactions);
 
     @BeforeEach
     void setUp() {
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("SEC-07").classTime("월 1-3").build(), null, null)));
+        given(sections.isActiveSectionOwnedByProfessor(7L, "professor")).willReturn(true);
         given(query.getBySectionId(7L)).willReturn(List.of(
             new ProposalExportData(7L, 42L, "미작성 팀", null, null, null, List.of(), List.of(), Map.of())));
     }
