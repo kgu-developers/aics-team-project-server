@@ -10,13 +10,13 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
-import kgu.developers.domain.course.domain.SemesterType;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import kgu.developers.admin.export.application.SectionExportFacade;
+import kgu.developers.domain.course.domain.SemesterType;
 import lombok.RequiredArgsConstructor;
 
 @RestController

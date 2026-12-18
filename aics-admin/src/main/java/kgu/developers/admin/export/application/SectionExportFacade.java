@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -21,8 +22,8 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import kgu.developers.common.exception.CustomException;
 import kgu.developers.common.exception.GlobalExceptionCode;
-import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.SectionDetail;
 
 @Component
@@ -58,15 +59,12 @@ public class SectionExportFacade {
         if (year < 1 || semester == null) {
             throw new CustomException(GlobalExceptionCode.INVALID_INPUT);
         }
-        List<SectionDetail> owned = sectionQueryService.getSectionsByProfessorId(professorId).stream()
-                .filter(detail -> detail.course().getYear() == year && detail.course().getSemester() == semester)
+        List<SectionDetail> owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)
+                .stream()
                 .sorted(Comparator.comparing(detail -> detail.section().getId()))
                 .toList();
-        Set<Long> requested = sectionIds == null || sectionIds.isEmpty()
-                ? owned.stream().map(detail -> detail.section().getId()).collect(java.util.stream.Collectors.toSet())
-                : new HashSet<>(sectionIds);
-        Set<Long> allowed = owned.stream().map(detail -> detail.section().getId())
-                .collect(java.util.stream.Collectors.toSet());
+        Set<Long> allowed = owned.stream().map(detail -> detail.section().getId()).collect(Collectors.toSet());
+        Set<Long> requested = sectionIds == null || sectionIds.isEmpty() ? allowed : new HashSet<>(sectionIds);
         if (!allowed.containsAll(requested)) {
             throw new AccessDeniedException("해당 학기의 담당 분반만 내보낼 수 있습니다.");
         }

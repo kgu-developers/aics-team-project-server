@@ -52,7 +52,7 @@ class SectionExportTest {
     @BeforeEach
     void setUp() {
         List<SectionDetail> owned = List.of(section(1L));
-        given(sections.getSectionsByProfessorId("professor")).willReturn(owned);
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(owned);
         facade = new SectionExportFacade(sections, List.of(students, meeting), Clock.systemUTC());
         mvc = MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade))
                 .setControllerAdvice(new GlobalExceptionHandler(event -> { }))
@@ -88,7 +88,7 @@ class SectionExportTest {
 
     @Test
     void rejectsOtherProfessorsBeforeCallingProviders() throws Exception {
-        given(sections.getSectionsByProfessorId("professor")).willReturn(List.of());
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(List.of());
         mvc.perform(get(URL).param("sectionIds", "1").principal(principal()))
                 .andExpect(status().isForbidden()).andExpect(request().asyncNotStarted());
         assertThat(meeting.workbook).isNull();
@@ -138,7 +138,7 @@ class SectionExportTest {
     @Test
     void selectsSectionsAndDefaultsToAllOwnedSections() throws Exception {
         List<SectionDetail> owned = List.of(section(1L), section(2L));
-        given(sections.getSectionsByProfessorId("professor")).willReturn(owned);
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(owned);
         ByteArrayOutputStream all = new ByteArrayOutputStream();
         facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(all);
         assertThat(entryNames(all.toByteArray())).hasSize(5).anyMatch(name -> name.contains("분반02/분반02_학기결과.xlsx"));
