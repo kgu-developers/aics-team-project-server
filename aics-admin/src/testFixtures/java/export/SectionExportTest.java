@@ -153,6 +153,59 @@ class SectionExportTest {
                 .principal(principal())).andExpect(status().isForbidden());
     }
 
+    @Test
+    void writesFilesOnlyForSelectedProvidersAfterExcelEntry() throws Exception {
+        int[] calls = {0};
+        TestProvider files = new TestProvider("files") {
+            @Override
+            public void writeFiles(java.util.zip.ZipOutputStream zip, String folder, Long sectionId)
+                    throws IOException {
+                calls[0]++;
+                assertThat(sectionId).isEqualTo(1L);
+                assertThat(folder).isEqualTo("2026-2_학기종료_데이터/분반01/");
+                zip.putNextEntry(new java.util.zip.ZipEntry(folder + "제출원본/팀명/제안서/원본.txt"));
+                zip.write("original".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(students, files), Clock.systemUTC());
+        ByteArrayOutputStream excluded = new ByteArrayOutputStream();
+        exporter.download(2026, SemesterType.FALL, null, List.of("students"), "professor").writeTo(excluded);
+        assertThat(calls[0]).isZero();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output);
+        assertThat(calls[0]).isEqualTo(1);
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
+            zip.getNextEntry();
+            assertThat(zip.getNextEntry().getName()).endsWith("학기결과.xlsx");
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
+            }
+            zip.getNextEntry();
+            assertThat(zip.getNextEntry().getName()).endsWith("제출원본/팀명/제안서/원본.txt");
+            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("original");
+            assertThat(zip.getNextEntry()).isNull();
+        }
+    }
+
+    @Test
+    void abortsArchiveWhenFileProviderFails() {
+        TestProvider failure = new TestProvider("failure") {
+            @Override
+            public void writeFiles(java.util.zip.ZipOutputStream zip, String folder, Long sectionId)
+                    throws IOException {
+                throw new IOException("file download failed");
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+                .isInstanceOf(IOException.class).hasMessage("file download failed");
+        assertClosed(failure);
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("PK\u0005\u0006");
+    }
+
     private List<String> entryNames(byte[] bytes) throws IOException {
         List<String> names = new java.util.ArrayList<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
@@ -191,7 +244,7 @@ class SectionExportTest {
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/README.txt");
             assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
-                    .contains("제출 원본과 PDF는 아직 연결되지 않아", "분반01");
+                    .contains("Provider가 제공하지 않는 제출 원본과 PDF", "분반01");
             assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/분반01/분반01_학기결과.xlsx");
             byte[] excel = zip.readAllBytes();
             assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/분반01/제출원본/");

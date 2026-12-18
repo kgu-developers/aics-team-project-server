@@ -83,7 +83,7 @@ public class SectionExportFacade {
                 .append("기준 학기: ").append(year).append(" / ").append(semester).append("\n")
                 .append("선택 항목: ").append(String.join(", ", keys.stream().sorted().toList())).append("\n")
                 .append("기준: 각 항목은 추출 시점의 현재 데이터를 조회하며 전체 데이터의 동일 시점 스냅샷은 아닙니다.\n")
-                .append("누락 상태: 제출 원본과 PDF는 아직 연결되지 않아 포함하지 않습니다.\n")
+                .append("누락 상태: 선택한 항목의 Provider가 제공하지 않는 제출 원본과 PDF는 포함하지 않습니다.\n")
                 .append("데이터 조회·파일 생성 실패 시 다운로드를 중단합니다. 전송 중 실패한 ZIP은 다시 다운로드해야 합니다.\n");
         for (SectionDetail detail : selectedSections) {
             readme.append(folderName(detail)).append(": ")
@@ -116,6 +116,9 @@ public class SectionExportFacade {
                 }
                 zip.putNextEntry(new ZipEntry(folder + "제출원본/"));
                 zip.closeEntry();
+                for (ExportSheetProvider provider : selected) {
+                    provider.writeFiles(zip, folder, detail.section().getId());
+                }
             }
             zip.finish();
         }
