@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -29,6 +31,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import jakarta.servlet.DispatcherType;
@@ -73,7 +76,7 @@ class SecurityConfigTest {
   @Autowired
   private MockMvc mockMvc;
 
-  @Autowired
+  @MockitoSpyBean
   private JwtUtil jwtUtil;
 
   @MockitoBean
@@ -107,6 +110,24 @@ class SecurityConfigTest {
     mockMvc.perform(asyncDispatch(pending))
         .andExpect(status().isOk())
         .andExpect(content().bytes(new byte[] {1, 2, 3}));
+  }
+
+  @Test
+  @DisplayName("최초 인증 후 토큰이 만료되어도 완료 디스패치에서 JWT를 재검사하지 않는다")
+  void exportCompletesWithoutRevalidatingExpiredToken() throws Exception {
+    given(sectionExportFacade.download(2026, kgu.developers.domain.course.domain.SemesterType.FALL, null, null, STUDENT_NUMBER))
+        .willReturn(output -> output.write(new byte[] {1, 2, 3}));
+    Cookie cookie = accessTokenCookie("ADMIN");
+    var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
+        .cookie(cookie)).andReturn();
+    pending.getAsyncResult();
+    doThrow(new io.jsonwebtoken.ExpiredJwtException(null, null, "expired during download"))
+        .when(jwtUtil).parseAccessTokenClaims(cookie.getValue());
+
+    mockMvc.perform(asyncDispatch(pending))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(new byte[] {1, 2, 3}));
+    verify(jwtUtil, times(1)).parseAccessTokenClaims(cookie.getValue());
   }
 
   @Test

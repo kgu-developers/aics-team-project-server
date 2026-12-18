@@ -40,12 +40,6 @@ public class JwtCookieAuthenticationFilter extends OncePerRequestFilter {
 	private final PasswordChangeRequirementChecker passwordChangeRequirementChecker;
 	private final ObjectMapper objectMapper;
 
-	// 스트리밍 응답의 비동기 재디스패치에도 인증을 다시 세워, ASYNC 디스패치를 permitAll하지 않아도 되게 한다.
-	@Override
-	protected boolean shouldNotFilterAsyncDispatch() {
-		return false;
-	}
-
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
 		FilterChain filterChain) throws ServletException, IOException {
