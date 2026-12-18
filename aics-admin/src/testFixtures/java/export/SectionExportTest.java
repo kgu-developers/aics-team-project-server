@@ -118,6 +118,9 @@ class SectionExportTest {
         assertThatThrownBy(() -> failing.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
                 .isInstanceOf(IllegalStateException.class);
         assertClosed(meeting);
+        // 목차(End of Central Directory, PK\5\6)가 없어야 일부만 담긴 ZIP이 정상 파일로 열리지 않는다.
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .contains("README.txt").doesNotContain("PK\u0005\u0006");
     }
 
     @Test

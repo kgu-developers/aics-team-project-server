@@ -102,24 +102,25 @@ public class SectionExportFacade {
 
     private void writeZip(OutputStream outputStream, String root, String readme,
             List<SectionDetail> sections, List<ExportSheetProvider> selected) throws IOException {
-        try (ZipOutputStream zip = new ZipOutputStream(outputStream)) {
-            zip.putNextEntry(new ZipEntry(root + "README.txt"));
-            zip.write(readme.getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-            for (SectionDetail detail : sections) {
-                String folder = root + folderName(detail) + "/";
-                try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
-                    workbook.setCompressTempFiles(true);
-                    for (ExportSheetProvider provider : selected) {
-                        provider.write(workbook, detail.section().getId());
-                    }
-                    zip.putNextEntry(new ZipEntry(folder + folderName(detail) + "_학기결과.xlsx"));
-                    workbook.write(zip);
-                    zip.closeEntry();
+        // 실패 시 close()가 목차를 써서 일부만 담긴 ZIP이 정상 파일로 열리지 않도록, 성공 경로에서만 finish()한다.
+        ZipOutputStream zip = new ZipOutputStream(outputStream);
+        zip.putNextEntry(new ZipEntry(root + "README.txt"));
+        zip.write(readme.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+        for (SectionDetail detail : sections) {
+            String folder = root + folderName(detail) + "/";
+            try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
+                workbook.setCompressTempFiles(true);
+                for (ExportSheetProvider provider : selected) {
+                    provider.write(workbook, detail.section().getId());
                 }
-                zip.putNextEntry(new ZipEntry(folder + "제출원본/"));
+                zip.putNextEntry(new ZipEntry(folder + folderName(detail) + "_학기결과.xlsx"));
+                workbook.write(zip);
                 zip.closeEntry();
             }
+            zip.putNextEntry(new ZipEntry(folder + "제출원본/"));
+            zip.closeEntry();
         }
+        zip.finish();
     }
 }
