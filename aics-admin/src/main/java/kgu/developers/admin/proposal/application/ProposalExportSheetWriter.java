@@ -53,11 +53,11 @@ public final class ProposalExportSheetWriter {
             }
             index = 0;
             for (JsonNode item : items(proposal.screenConfiguration())) {
-                JsonNode imageId = item.get("imageFileId");
-                ProposalExportData.Image image = imageId != null && imageId.isIntegralNumber()
-                    && imageId.canConvertToLong() && imageId.asLong() > 0 ? team.images().get(imageId.asLong()) : null;
-                String status = imageId == null || imageId.isNull() ? "미등록"
-                    : !imageId.isIntegralNumber() || !imageId.canConvertToLong() || imageId.asLong() <= 0 ? "잘못된 파일 ID"
+                JsonNode rawId = item.get("imageFileId");
+                Long imageId = ProposalExportData.imageId(item);
+                ProposalExportData.Image image = imageId == null ? null : team.images().get(imageId);
+                String status = rawId == null || rawId.isNull() ? "미등록"
+                    : imageId == null ? "잘못된 파일 ID"
                     : image == null ? "파일 없음 또는 삭제됨" : image.status();
                 row(screens, textStyle, new String[]{teamId, projectId, text(++index)},
                     field(item, "title"), field(item, "description"), field(item, "imageFileId"),

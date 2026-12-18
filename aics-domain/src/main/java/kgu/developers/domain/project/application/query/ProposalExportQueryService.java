@@ -2,6 +2,7 @@ package kgu.developers.domain.project.application.query;
 
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -77,7 +78,7 @@ public class ProposalExportQueryService {
             JsonNode screens = project.getScreenConfiguration();
             if (screens != null && screens.isArray()) {
                 screens.forEach(screen -> {
-                    Long id = imageId(screen);
+                    Long id = ProposalExportData.imageId(screen);
                     if (id != null) imageIds.add(id);
                 });
             }
@@ -116,13 +117,13 @@ public class ProposalExportQueryService {
                 : new ProposalExportData.Section(type, section.getAssigneeUserId(), name(users, section.getAssigneeUserId()),
                     section.getContentVersion(), section.getCompletedAt());
         }).toList();
-        Set<String> memberIds = members.stream().map(TeamMember::getUserId).collect(java.util.stream.Collectors.toSet());
+        Set<String> memberIds = members.stream().map(TeamMember::getUserId).collect(toSet());
         Map<Long, ProposalExportData.Image> images = new HashMap<>();
         JsonNode screens = copy(project.getScreenConfiguration());
         if (screens != null && screens.isArray()) {
             for (JsonNode screen : screens) {
                 if (screen.isObject()) ((ObjectNode) screen).remove("imageUrl");
-                Long id = imageId(screen);
+                Long id = ProposalExportData.imageId(screen);
                 if (id == null) continue;
                 FileObject file = files.get(id);
                 ProposalExportData.Image image;
@@ -151,10 +152,5 @@ public class ProposalExportQueryService {
 
     private static JsonNode copy(JsonNode node) {
         return node == null ? null : node.deepCopy();
-    }
-
-    private static Long imageId(JsonNode screen) {
-        JsonNode id = screen.get("imageFileId");
-        return id != null && id.isIntegralNumber() && id.canConvertToLong() && id.asLong() > 0 ? id.asLong() : null;
     }
 }

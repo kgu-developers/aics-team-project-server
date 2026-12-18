@@ -25,4 +25,10 @@ public record ProposalExportData(
                           Long contentVersion, LocalDateTime completedAt) { }
 
     public record Image(String fileName, String status) { }
+
+    // 조회와 엑셀이 같은 기준으로 화면 이미지 ID를 판정한다. 없거나 잘못된 값이면 null.
+    public static Long imageId(JsonNode screen) {
+        JsonNode id = screen.get("imageFileId");
+        return id != null && id.isIntegralNumber() && id.canConvertToLong() && id.asLong() > 0 ? id.asLong() : null;
+    }
 }
