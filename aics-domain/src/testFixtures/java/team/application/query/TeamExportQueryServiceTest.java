@@ -58,7 +58,7 @@ class TeamExportQueryServiceTest {
         assertThat(roster.get(2).userStatus()).isEqualTo("회원 정보 없음");
         assertThat(roster.get(2).name()).isEmpty();
         assertThat(roster.get(3).grade()).isEmpty();
-        assertThat(roster.get(3).enrollmentRole()).isEmpty();
+        assertThat(roster.get(3).enrollmentRole()).isEqualTo("수강 정보 없음");
         assertThat(roster.get(3).enrollmentStatus()).isEqualTo("수강 정보 없음");
         assertThat(data.get(1).members()).isEmpty();
         verify(enrollments).findAllBySectionId(7L);

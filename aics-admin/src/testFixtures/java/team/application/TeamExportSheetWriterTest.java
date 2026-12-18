@@ -30,7 +30,7 @@ class TeamExportSheetWriterTest {
             assertThat(summary.getRow(1).getCell(4).getStringCellValue()).isEqualTo("CONFIRMED");
             assertThat(summary.getRow(1).getCell(5).getStringCellValue()).isEqualTo("2");
             assertThat(summary.getRow(1).getCell(6).getStringCellValue()).isEqualTo("2");
-            assertThat(summary.getRow(1).getCell(7).getStringCellValue()).isEqualTo("001 학생1\n002 학생2");
+            assertThat(summary.getRow(1).getCell(7).getStringCellValue()).isEqualTo("001 학생1, 002 학생2");
             assertThat(summary.getRow(2).getCell(6).getStringCellValue()).isEqualTo("0");
             assertThat(summary.getRow(2).getCell(7).getStringCellValue()).isEmpty();
             assertThat(summary.getRow(3).getCell(5).getStringCellValue()).isEqualTo("0");

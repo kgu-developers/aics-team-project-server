@@ -26,7 +26,7 @@ public final class TeamExportSheetWriter {
             ExportRows.write(teams, quoteStyle, new String[]{text(team.sectionId()), text(team.teamId())},
                 team.teamName(), text(team.status()), text(team.members().size()), text(leaders.size()),
                 leaders.stream().map(member -> member.studentNumber() + (member.name() == null || member.name().isEmpty()
-                    ? "" : " " + member.name())).collect(joining("\n")),
+                    ? "" : " " + member.name())).collect(joining(", ")),
                 team.kickoffRule(), team.meetingSchedule(), text(team.createdAt()), text(team.updatedAt()));
             for (var member : team.members()) {
                 ExportRows.write(members, quoteStyle,

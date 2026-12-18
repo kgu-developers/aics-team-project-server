@@ -63,7 +63,7 @@ public class TeamExportQueryService {
         return new TeamExportData.Member(member.getId(), member.getUserId(), user == null ? "" : user.getName(),
             user == null ? "" : user.getMajor(), enrollment == null ? "" : enrollment.getGrade(),
             user == null ? "" : user.getEmail(), user == null ? "" : user.getPhone(), member.isLeader(), member.getProjectRole(),
-            enrollment == null ? "" : enrollment.getRole().name(),
+            enrollment == null ? "수강 정보 없음" : enrollment.getRole().name(),
             enrollment == null ? "수강 정보 없음" : enrollment.getStatus().name(),
             user == null ? "회원 정보 없음" : user.getDeletedAt() == null ? "활성" : "탈퇴",
             member.getCreatedAt(), member.getUpdatedAt());
