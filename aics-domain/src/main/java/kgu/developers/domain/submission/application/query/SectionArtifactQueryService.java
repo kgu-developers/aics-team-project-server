@@ -14,8 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,11 +55,6 @@ public class SectionArtifactQueryService {
             MilestoneType.PRESENTATION,
             MilestoneType.FINAL_REPORT);
     private static final FileStats NO_FILES = new FileStats(0, 0, 0L);
-    // 팀명을 문자열로만 세우면 "1팀, 10팀, 2팀"이 된다. 앞자리 숫자를 먼저 보고, 없으면 뒤로 민다.
-    private static final Pattern LEADING_NUMBER = Pattern.compile("^(\\d{1,9})");
-    private static final Comparator<Team> BY_TEAM_NAME =
-            Comparator.comparingInt((Team team) -> leadingNumber(team.getName()))
-                    .thenComparing(Team::getName, Comparator.nullsLast(Comparator.naturalOrder()));
 
     private final MilestoneRepository milestoneRepository;
     private final TeamRepository teamRepository;
@@ -77,7 +70,7 @@ public class SectionArtifactQueryService {
 
     public List<SectionArtifactTeamRow> getSectionArtifactRows(Long sectionId, LocalDateTime until) {
         List<Team> teams = teamRepository.findAllBySectionId(sectionId).stream()
-                .sorted(BY_TEAM_NAME)
+                .sorted(TeamNameOrder.BY_NAME)
                 .toList();
         List<Milestone> milestones = submittableMilestones(sectionId);
         List<Long> teamIds = teams.stream().map(Team::getId).toList();
@@ -318,14 +311,6 @@ public class SectionArtifactQueryService {
                             .collect(toMap(MidReport::getTeamId, identity(), (first, ignored) -> first)));
         }
         return midReports;
-    }
-
-    private static int leadingNumber(String teamName) {
-        if (teamName == null) {
-            return Integer.MAX_VALUE;
-        }
-        Matcher matcher = LEADING_NUMBER.matcher(teamName);
-        return matcher.find() ? Integer.parseInt(matcher.group(1)) : Integer.MAX_VALUE;
     }
 
     private Boolean late(LocalDateTime dueAt, LocalDateTime firstSubmittedAt) {
