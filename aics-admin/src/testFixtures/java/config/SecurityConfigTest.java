@@ -20,6 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -103,10 +105,13 @@ class SecurityConfigTest {
   @Test
   @DisplayName("관리자 통합 내보내기는 비동기 응답까지 인증을 유지한다")
   void exportAllowsAdminAsyncResponse() throws Exception {
+    var initialDispatch = new CountDownLatch(1);
     given(sectionExportFacade.download(2026, kgu.developers.domain.course.domain.SemesterType.FALL, null, null, STUDENT_NUMBER))
-        .willReturn(output -> output.write(new byte[] {1, 2, 3}));
+        .willReturn(output -> { awaitInitialDispatch(initialDispatch); output.write(new byte[] {1, 2, 3}); });
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
         .cookie(accessTokenCookie("ADMIN"))).andReturn();
+    initialDispatch.countDown();
+    pending.getAsyncResult();
     mockMvc.perform(asyncDispatch(pending))
         .andExpect(status().isOk())
         .andExpect(content().bytes(new byte[] {1, 2, 3}));
@@ -115,11 +120,13 @@ class SecurityConfigTest {
   @Test
   @DisplayName("최초 인증 후 토큰이 만료되어도 완료 디스패치에서 JWT를 재검사하지 않는다")
   void exportCompletesWithoutRevalidatingExpiredToken() throws Exception {
+    var initialDispatch = new CountDownLatch(1);
     given(sectionExportFacade.download(2026, kgu.developers.domain.course.domain.SemesterType.FALL, null, null, STUDENT_NUMBER))
-        .willReturn(output -> output.write(new byte[] {1, 2, 3}));
+        .willReturn(output -> { awaitInitialDispatch(initialDispatch); output.write(new byte[] {1, 2, 3}); });
     Cookie cookie = accessTokenCookie("ADMIN");
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
         .cookie(cookie)).andReturn();
+    initialDispatch.countDown();
     pending.getAsyncResult();
     doThrow(new io.jsonwebtoken.ExpiredJwtException(null, null, "expired during download"))
         .when(jwtUtil).parseAccessTokenClaims(cookie.getValue());
@@ -128,6 +135,16 @@ class SecurityConfigTest {
         .andExpect(status().isOk())
         .andExpect(content().bytes(new byte[] {1, 2, 3}));
     verify(jwtUtil, times(1)).parseAccessTokenClaims(cookie.getValue());
+  }
+
+  // 실제 컨테이너처럼 초기 디스패치가 헤더 처리를 끝낸 뒤 비동기 본문을 쓴다.
+  private static void awaitInitialDispatch(CountDownLatch initialDispatch) throws java.io.IOException {
+    try {
+      assertThat(initialDispatch.await(5, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new java.io.IOException(exception);
+    }
   }
 
   @Test

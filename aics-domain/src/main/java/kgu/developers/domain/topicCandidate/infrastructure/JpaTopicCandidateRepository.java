@@ -10,6 +10,8 @@ public interface JpaTopicCandidateRepository extends JpaRepository<TopicCandidat
 
     List<TopicCandidateJpaEntity> findByTeamIdAndDeletedAtIsNull(Long teamId);
 
+    List<TopicCandidateJpaEntity> findAllByTeamIdInAndDeletedAtIsNull(List<Long> teamIds);
+
     List<TopicCandidateJpaEntity> findByProposerUserIdAndDeletedAtIsNull(String proposerUserId);
 
     Optional<TopicCandidateJpaEntity> findByTeamIdAndTitleAndDeletedAtIsNull(Long teamId, String title);

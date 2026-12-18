@@ -18,6 +18,8 @@ public interface JpaProjectApprovalRepository extends JpaRepository<ProjectAppro
 
     List<ProjectApprovalJpaEntity> findAllByProjectIdAndDeletedAtIsNullOrderByUserIdAsc(Long projectId);
 
+    List<ProjectApprovalJpaEntity> findAllByProjectIdInAndDeletedAtIsNull(List<Long> projectIds);
+
     List<ProjectApprovalJpaEntity> findAllByProjectIdAndProposalRevisionAndDeletedAtIsNullOrderByUserIdAsc(Long projectId, long proposalRevision);
 
     // 무효화된 동의 재활성화 경쟁 방지: 조회 시점에 행을 잠근다 (호출자 트랜잭션 필수)
