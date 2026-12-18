@@ -1,0 +1,227 @@
+package export;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.List;
+import java.time.Clock;
+import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.course.domain.Course;
+import kgu.developers.domain.section.domain.Section;
+import kgu.developers.domain.section.domain.SectionDetail;
+import java.util.zip.ZipInputStream;
+
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import kgu.developers.admin.export.application.ExportSheetProvider;
+import kgu.developers.admin.export.application.SectionExportFacade;
+import kgu.developers.admin.export.presentation.SectionExportAdminControllerImpl;
+import kgu.developers.common.exception.CustomException;
+import kgu.developers.common.exception.GlobalExceptionHandler;
+import kgu.developers.domain.section.application.query.SectionQueryService;
+
+class SectionExportTest {
+
+    private static final String URL = "/api/v1/admin/exports?year=2026&semester=FALL";
+    private final SectionQueryService sections = mock(SectionQueryService.class);
+    private final TestProvider meeting = new TestProvider("meeting");
+    private final TestProvider students = new TestProvider("students");
+    private SectionExportFacade facade;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        List<SectionDetail> owned = List.of(section(1L));
+        given(sections.getSectionsByProfessorId("professor")).willReturn(owned);
+        facade = new SectionExportFacade(sections, List.of(students, meeting), Clock.systemUTC());
+        mvc = MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade))
+                .setControllerAdvice(new GlobalExceptionHandler(event -> { }))
+                .build();
+    }
+
+    @Test
+    void omittedOrEmptyIncludeExportsAll() throws Exception {
+        assertArchive(download(), "meeting", "students");
+        assertArchive(download(""), "meeting", "students");
+        assertClosed(meeting);
+        assertClosed(students);
+    }
+
+    @Test
+    void selectedIncludeExportsOnlySelectedProvider() throws Exception {
+        assertArchive(download("students"), "students");
+        assertThat(meeting.workbook).isNull();
+    }
+
+    @Test
+    void supportsCommaSeparatedAndRepeatedIncludesWithoutDuplicateSheets() throws Exception {
+        assertArchive(download("students,meeting"), "meeting", "students");
+        assertArchive(download("students", "meeting", "meeting"), "meeting", "students");
+    }
+
+    @Test
+    void rejectsUnknownIncludeBeforeStreaming() throws Exception {
+        mvc.perform(get(URL).param("include", "meeting,unknown").principal(principal()))
+                .andExpect(status().isBadRequest()).andExpect(request().asyncNotStarted());
+        assertThat(meeting.workbook).isNull();
+    }
+
+    @Test
+    void rejectsOtherProfessorsBeforeCallingProviders() throws Exception {
+        given(sections.getSectionsByProfessorId("professor")).willReturn(List.of());
+        mvc.perform(get(URL).param("sectionIds", "1").principal(principal()))
+                .andExpect(status().isForbidden()).andExpect(request().asyncNotStarted());
+        assertThat(meeting.workbook).isNull();
+    }
+
+    @Test
+    void rejectsEmptyRegistryAndDuplicateOrBlankKeys() {
+        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(), Clock.systemUTC())
+                .download(2026, SemesterType.FALL, null, null, "professor")).isInstanceOf(CustomException.class);
+        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(meeting, meeting), Clock.systemUTC()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new SectionExportFacade(sections, List.of(new TestProvider(" ")), Clock.systemUTC()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void closesWorkbookWhenProviderFails() {
+        ExportSheetProvider failure = new ExportSheetProvider() {
+            public String key() { return "failure"; }
+            public void write(Workbook workbook, Long sectionId) {
+                meeting.write(workbook, sectionId);
+                throw new IllegalStateException("provider failure");
+            }
+        };
+        SectionExportFacade failing = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> failing.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+                .isInstanceOf(IllegalStateException.class);
+        assertClosed(meeting);
+    }
+
+    @Test
+    void closesWorkbookWhenClientOutputFails() {
+        OutputStream disconnected = new OutputStream() {
+            public void write(int value) throws IOException {
+                if (meeting.workbook != null) throw new IOException("disconnected");
+            }
+        };
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("meeting"), "professor").writeTo(disconnected))
+                .isInstanceOf(IOException.class);
+        assertClosed(meeting);
+    }
+
+    @Test
+    void selectsSectionsAndDefaultsToAllOwnedSections() throws Exception {
+        List<SectionDetail> owned = List.of(section(1L), section(2L));
+        given(sections.getSectionsByProfessorId("professor")).willReturn(owned);
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(all);
+        assertThat(entryNames(all.toByteArray())).hasSize(5).anyMatch(name -> name.contains("분반02/분반02_학기결과.xlsx"));
+        ByteArrayOutputStream one = new ByteArrayOutputStream();
+        facade.download(2026, SemesterType.FALL, List.of(2L, 2L), null, "professor").writeTo(one);
+        assertThat(entryNames(one.toByteArray())).hasSize(3).noneMatch(name -> name.contains("분반01/"));
+        mvc.perform(get(URL).param("sectionIds", "1,2").principal(principal()))
+                .andExpect(request().asyncStarted()).andReturn().getAsyncResult();
+        mvc.perform(get(URL).param("sectionIds", "999").principal(principal()))
+                .andExpect(status().isForbidden()).andExpect(request().asyncNotStarted());
+        mvc.perform(get("/api/v1/admin/exports?year=2025&semester=FALL&sectionIds=1")
+                .principal(principal())).andExpect(status().isForbidden());
+    }
+
+    private List<String> entryNames(byte[] bytes) throws IOException {
+        List<String> names = new java.util.ArrayList<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) names.add(entry.getName());
+        }
+        return names;
+    }
+
+    private SectionDetail section(Long id) {
+        Section section = mock(Section.class);
+        given(section.getId()).willReturn(id);
+        given(section.getName()).willReturn("분반" + id);
+        return new SectionDetail(section, Course.builder().year(2026).semester(SemesterType.FALL).build(), null);
+    }
+
+    private byte[] download(String... include) throws Exception {
+        var request = get(URL).principal(principal());
+        if (include.length > 0) {
+            request.param("include", include);
+        }
+        MvcResult pending = mvc.perform(request).andExpect(request().asyncStarted()).andReturn();
+        return mvc.perform(asyncDispatch(pending))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/zip"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().exists("Content-Disposition"))
+                .andReturn().getResponse().getContentAsByteArray();
+    }
+
+    private UsernamePasswordAuthenticationToken principal() {
+        return new UsernamePasswordAuthenticationToken("professor", null);
+    }
+
+    private void assertArchive(byte[] bytes, String... names) throws Exception {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/README.txt");
+            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+                    .contains("제출 원본과 PDF는 아직 연결되지 않아", "분반01");
+            assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/분반01/분반01_학기결과.xlsx");
+            byte[] excel = zip.readAllBytes();
+            assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/분반01/제출원본/");
+            assertThat(zip.getNextEntry()).isNull();
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(excel))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(names.length);
+                for (int i = 0; i < names.length; i++) {
+                    Sheet sheet = workbook.getSheetAt(i);
+                    assertThat(sheet.getSheetName()).isEqualTo(names[i]);
+                    assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(205);
+                    assertThat(sheet.getRow(0).getCell(0).getNumericCellValue()).isEqualTo(1);
+                    assertThat(sheet.getRow(204).getCell(0).getNumericCellValue()).isEqualTo(1);
+                }
+            }
+        }
+    }
+
+    private void assertClosed(TestProvider provider) {
+        assertThat(((SXSSFWorkbook) provider.workbook).getXSSFWorkbook().getPackage()).isNull();
+    }
+
+    private static class TestProvider implements ExportSheetProvider {
+        private final String key;
+        private Workbook workbook;
+
+        TestProvider(String key) { this.key = key; }
+        public String key() { return key; }
+        public void write(Workbook workbook, Long sectionId) {
+            this.workbook = workbook;
+            Sheet sheet = workbook.createSheet(key);
+            for (int i = 0; i < 205; i++) {
+                sheet.createRow(i).createCell(0).setCellValue(sectionId);
+            }
+        }
+    }
+}
