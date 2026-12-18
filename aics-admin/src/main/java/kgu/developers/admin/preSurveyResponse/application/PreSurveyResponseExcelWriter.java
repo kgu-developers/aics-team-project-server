@@ -28,7 +28,7 @@ import kgu.developers.domain.preSurveyResponse.domain.PreferredPeerStatus;
 // 커넥션을 붙잡지 않는다.
 public final class PreSurveyResponseExcelWriter {
 
-    private static final String[] HEADERS = {"학번", "이름", "희망 조원", "희망 역할", "주제 의견", "기타 의견", "제출일"};
+    private static final String[] HEADERS = {"학번", "분할번호", "이름", "희망 조원", "희망 역할", "주제 의견", "기타 의견", "제출일"};
     private static final DateTimeFormatter SUBMITTED_AT_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final String NOT_SUBMITTED = "미제출";
     // 의견에는 길이 제한이 없어서 이미 쌓인 응답 중에도 셀 한도를 넘는 값이 있을 수 있다. 그대로
@@ -42,6 +42,25 @@ public final class PreSurveyResponseExcelWriter {
     private PreSurveyResponseExcelWriter() {
     }
 
+
+    public static void write(Workbook workbook, List<PreSurveyResponseRow> rows) {
+        Sheet sheet = workbook.createSheet("사전조사 응답");
+        CellStyle textStyle = workbook.createCellStyle();
+        textStyle.setQuotePrefixed(true);
+        Row header = sheet.createRow(0);
+        String[] sharedHeaders = {"학번", "분할번호", "이름", "희망 조원", "희망 역할", "주제 의견", "기타 의견", "제출일"};
+        for (int i = 0; i < sharedHeaders.length; i++) header.createCell(i).setCellValue(sharedHeaders[i]);
+        sheet.createFreezePane(0, 1);
+        for (PreSurveyResponseRow source : rows) {
+            PreSurveyResponse response = source.response();
+            String[] values = response == null ? new String[]{source.name() == null ? WITHDRAWN_USER_NAME : source.name(), "", "", "", "", NOT_SUBMITTED}
+                : new String[]{source.name() == null ? WITHDRAWN_USER_NAME : source.name(),
+                    preferredPeer(response, source.preferredPeerName(), source.mutual()), preferredRoles(response.getPreferredRoles()),
+                    response.getTopicOpinion(), response.getEtcOpinion(), response.getSubmittedAt().format(SUBMITTED_AT_FORMATTER)};
+            kgu.developers.admin.export.application.ExportRows.write(sheet, textStyle, new String[]{source.userId()}, values);
+        }
+    }
+
     public static byte[] write(List<PreSurveyResponseRow> rows) {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("사전조사 응답");
@@ -49,8 +68,9 @@ public final class PreSurveyResponseExcelWriter {
             textStyle.setQuotePrefixed(true);
 
             Row header = sheet.createRow(0);
-            for (int i = 0; i < HEADERS.length; i++) {
-                header.createCell(i).setCellValue(HEADERS[i]);
+            String[] legacyHeaders = {"학번", "이름", "희망 조원", "희망 역할", "주제 의견", "기타 의견", "제출일"};
+            for (int i = 0; i < legacyHeaders.length; i++) {
+                header.createCell(i).setCellValue(legacyHeaders[i]);
             }
 
             int rowNumber = 1;
