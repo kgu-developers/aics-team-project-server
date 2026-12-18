@@ -94,6 +94,21 @@ class ProposalExportSheetWriterTest {
     }
 
     @Test
+    void ordinaryCellsDoNotHaveQuotePrefix() throws Exception {
+        try (Workbook workbook = export(List.of(data("일반 본문", "[]", "[]", "[]")))) {
+            for (Sheet sheet : workbook) {
+                for (var row : sheet) {
+                    for (var cell : row) {
+                        assertThat(cell.getCellStyle().getQuotePrefixed())
+                            .as("%s!%s", sheet.getSheetName(), cell.getAddress()).isFalse();
+                    }
+                }
+            }
+            assertThat(value(workbook.getSheet("제안서팀원동의"), 1, "학번")).isEqualTo("00123");
+        }
+    }
+
+    @Test
     void keepsFormulaLikeValuesAsQuotedStringsAndPreservesExactCellLimit() throws Exception {
         for (String text : List.of("=HYPERLINK(\"https://example.com\")", "+1", "-1", "@SUM(A1)", "가".repeat(32767))) {
             try (Workbook workbook = export(List.of(data(text, "[]", "[]", "[]")))) {

@@ -117,7 +117,9 @@ public final class ProposalExportSheetWriter {
     private static void cell(Row row, int column, String value, CellStyle style) {
         Cell cell = row.createCell(column);
         cell.setCellValue(value == null ? "" : value);
-        cell.setCellStyle(style);
+        if (value != null && !value.isEmpty() && "=+-@".indexOf(value.charAt(0)) >= 0) {
+            cell.setCellStyle(style);
+        }
     }
 
     private static Iterable<JsonNode> items(JsonNode node) {
