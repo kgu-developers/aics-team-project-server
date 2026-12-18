@@ -1,0 +1,115 @@
+package proposal.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipInputStream;
+
+import kgu.developers.admin.export.application.ExportSheetProvider;
+import kgu.developers.admin.export.application.SectionExportFacade;
+import kgu.developers.admin.proposal.application.ProposalExportSheetProvider;
+import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.project.application.query.ProposalExportData;
+import kgu.developers.domain.project.application.query.ProposalExportQueryService;
+import kgu.developers.domain.section.application.query.SectionQueryService;
+import kgu.developers.domain.section.domain.Section;
+import kgu.developers.domain.section.domain.SectionDetail;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.access.AccessDeniedException;
+
+class ProposalExportSheetProviderTest {
+    private final ProposalExportQueryService query = mock(ProposalExportQueryService.class);
+    private final SectionQueryService sections = mock(SectionQueryService.class);
+    private final ProposalExportSheetProvider provider = new ProposalExportSheetProvider(query);
+    private final ExportSheetProvider other = new ExportSheetProvider() {
+        public String key() { return "other"; }
+        public void write(Workbook workbook, Long sectionId) { workbook.createSheet("다른 항목"); }
+    };
+    private final SectionExportFacade facade = new SectionExportFacade(sections, List.of(provider, other), Clock.systemUTC());
+
+    @BeforeEach
+    void setUp() {
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(List.of(
+            new SectionDetail(Section.builder().id(7L).code("SEC-07").classTime("월 1-3").build(), null, null)));
+        given(query.getBySectionId(7L)).willReturn(List.of(
+            new ProposalExportData(7L, 42L, "미작성 팀", null, null, null, List.of(), List.of(), Map.of())));
+    }
+
+    @Test
+    void selectedProposalExportsActualSheetsInCommonArchiveWithoutPdf() throws Exception {
+        try (ZipInputStream zip = archive(List.of("proposal"))) {
+            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
+            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).contains("proposal");
+            assertThat(zip.getNextEntry().getName()).endsWith("분반07/분반07_학기결과.xlsx");
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(7);
+                assertThat(workbook.getSheet("제안서목록").getRow(1).getCell(0).getStringCellValue()).isEqualTo("42");
+            }
+            assertThat(zip.getNextEntry().getName()).endsWith("제출원본/");
+            assertThat(zip.getNextEntry()).isNull();
+        }
+    }
+
+    @Test
+    void omittedIncludeExportsProposalWithOtherProviders() throws Exception {
+        try (ZipInputStream zip = archive(null)) {
+            zip.getNextEntry();
+            zip.getNextEntry();
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(8);
+                assertThat(workbook.getSheet("제안서목록")).isNotNull();
+                assertThat(workbook.getSheet("다른 항목")).isNotNull();
+            }
+        }
+    }
+
+    @Test
+    void selectingOtherProviderDoesNotQueryProposals() throws Exception {
+        try (ZipInputStream zip = archive(List.of("other"))) {
+            zip.getNextEntry();
+            zip.getNextEntry();
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(1);
+            }
+        }
+        verifyNoInteractions(query);
+    }
+
+    @Test
+    void rejectsOtherProfessorsSectionsAndOtherTermsBeforeQueryingProposal() {
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, List.of(99L), List.of("proposal"), "professor"))
+            .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> facade.download(2025, SemesterType.FALL, List.of(7L), List.of("proposal"), "professor"))
+            .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, List.of(7L), List.of("proposal"), "outsider"))
+            .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(query);
+    }
+
+    @Test
+    void queryFailureAbortsArchiveWithoutNormalZipDirectory() {
+        given(query.getBySectionId(7L)).willThrow(new IllegalStateException("query failed"));
+        var output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("proposal"), "professor").writeTo(output))
+            .isInstanceOf(IllegalStateException.class).hasMessage("query failed");
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+            .doesNotContain("PK\u0005\u0006");
+    }
+
+    private ZipInputStream archive(List<String> include) throws Exception {
+        var output = new ByteArrayOutputStream();
+        facade.download(2026, SemesterType.FALL, null, include, "professor").writeTo(output);
+        return new ZipInputStream(new ByteArrayInputStream(output.toByteArray()));
+    }
+}
