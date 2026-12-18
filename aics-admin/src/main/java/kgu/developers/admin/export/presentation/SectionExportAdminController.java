@@ -20,6 +20,7 @@ public interface SectionExportAdminController {
     @Operation(summary = "분반 데이터 통합 다운로드 API", description = """
         담당 교수가 선택한 항목의 데이터를 ZIP으로 내려받는다.
         include를 생략하거나 빈 값으로 보내면 등록된 모든 항목을 포함한다.
+        students는 수강생 명단과 이메일·전화번호를 포함한다.
         쉼표 구분 또는 반복 파라미터로 여러 항목을 선택할 수 있다.
         학기 폴더 아래 README.txt와 분반별 학기결과.xlsx, 제출원본 폴더를 포함한다.
         제출 원본 파일과 PDF는 아직 연결되지 않아 폴더만 생성한다.
