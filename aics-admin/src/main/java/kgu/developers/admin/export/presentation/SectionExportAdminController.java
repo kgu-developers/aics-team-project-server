@@ -19,6 +19,7 @@ public interface SectionExportAdminController {
 
     @Operation(summary = "분반 데이터 통합 다운로드 API", description = """
         담당 교수가 선택한 항목의 데이터를 ZIP으로 내려받는다.
+        team은 팀현황·팀원명단을 포함하며, 연락처 공개 기간과 관계없이 이메일·전화번호를 제공한다.
         include를 생략하거나 빈 값으로 보내면 등록된 모든 항목을 포함한다.
         쉼표 구분 또는 반복 파라미터로 여러 항목을 선택할 수 있다.
         학기 폴더 아래 README.txt와 분반별 학기결과.xlsx, 제출원본 폴더를 포함한다.
@@ -33,7 +34,7 @@ public interface SectionExportAdminController {
         @Parameter(description = "학기: SPRING, SUMMER, FALL, WINTER") @RequestParam SemesterType semester,
         @Parameter(description = "분반 ID 목록. 미지정 시 해당 학기 담당 분반 전체")
         @RequestParam(required = false) List<Long> sectionIds,
-        @Parameter(description = "내보낼 항목 key 목록. 미지정 시 전체")
+        @Parameter(description = "내보낼 항목 key 목록(팀·팀원: team). 미지정 시 전체")
         @RequestParam(required = false) List<String> include,
         Authentication authentication
     );
