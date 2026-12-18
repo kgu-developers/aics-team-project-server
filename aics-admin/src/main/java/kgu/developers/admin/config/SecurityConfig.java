@@ -39,8 +39,7 @@ public class SecurityConfig {
         .cors(Customizer.withDefaults())
         .sessionManagement(session -> session.sessionCreationPolicy(STATELESS))
         .authorizeHttpRequests(auth -> auth
-            // 스트리밍 응답의 내부 재디스패치는 JWT 필터를 다시 거치지 않는다. 최초 요청에서 인가한다.
-            .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
+            .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
             .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/admin-docs/**", "/admin-api-docs/**").permitAll()
             // 명단 업로드는 조교도 쓰므로 ROLE_ADMIN을 요구하지 않는다.
             // 대신 SectionStaffValidator가 담당 분반인지 확인한다 — 이 규칙이 인증만 확인하고
