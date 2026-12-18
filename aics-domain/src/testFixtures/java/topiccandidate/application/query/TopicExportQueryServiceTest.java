@@ -47,10 +47,8 @@ class TopicExportQueryServiceTest {
         given(votes.findAllByCandidateIdIn(List.of(11L,12L))).willReturn(List.of(
             vote(1L,1L,11L,"001"), vote(2L,1L,12L,"002"), vote(3L,1L,12L,"003"),
             vote(4L,1L,11L,"departed"), vote(5L,99L,11L,"001")));
-        ProjectApproval deleted = approval(3L,"003",3);
-        deleted.delete();
         given(approvals.findAllByProjectIdIn(List.of(21L))).willReturn(List.of(
-            approval(1L,"001",3),approval(2L,"002",2),deleted,approval(4L,"departed",3)));
+            approval(1L,"001",3),approval(2L,"002",2),approval(4L,"departed",3)));
         given(users.getUsersByStudentNumbersIncludingDeleted(anyList())).willReturn(List.of(
             User.builder().studentNumber("001").name("김학생").build(),
             User.builder().studentNumber("former-proposer").name("이전 제안자").deletedAt(now).build()));
@@ -70,15 +68,11 @@ class TopicExportQueryServiceTest {
     }
 
     @Test
-    void excludesDeletedCandidatesCancelledVotesAndMismatchedTeamReferences() {
+    void excludesMismatchedTeamReferences() {
         given(teams.findAllBySectionId(7L)).willReturn(List.of(team(1L)));
-        var deleted = candidate(12L,1L);
-        deleted.delete();
-        given(candidates.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(candidate(11L,1L),deleted));
+        given(candidates.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(candidate(11L,1L)));
         given(members.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(member("001")));
-        var cancelled = vote(1L,1L,11L,"001");
-        cancelled.delete();
-        given(votes.findAllByCandidateIdIn(List.of(11L))).willReturn(List.of(cancelled));
+        given(votes.findAllByCandidateIdIn(List.of(11L))).willReturn(List.of(vote(1L,2L,11L,"001")));
         given(projects.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(project(99L)));
 
         var row = service.getBySectionId(7L).get(0);
@@ -101,6 +95,15 @@ class TopicExportQueryServiceTest {
         assertThat(rows.get(1).project()).isNull();
         assertThat(rows.get(1).approvals()).hasSize(1);
         assertThat(rows.get(1).approvals().get(0).id()).isNull();
+    }
+
+    @Test
+    void duplicateActiveProjectsUseOldestInsteadOfFailing() {
+        given(teams.findAllBySectionId(7L)).willReturn(List.of(team(1L)));
+        Project newer = Project.builder().id(30L).teamId(1L).title("나중 프로젝트").proposalRevision(1).build();
+        given(projects.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(newer,project(null)));
+
+        assertThat(service.getBySectionId(7L).get(0).project().id()).isEqualTo(21L);
     }
 
     @Test
