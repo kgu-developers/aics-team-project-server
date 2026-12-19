@@ -60,7 +60,7 @@ class AnnouncementExportTest {
     void writeSheets_WritesRows() throws Exception {
         AnnouncementExportData data = data(
                 row("=제목", "내용", AT, false, file("a.pdf"), file("b.pdf")),
-                row("예약", "가".repeat(40_000), AT, true));
+                row("예약", "내용", AT, true));
 
         try (Workbook workbook = new XSSFWorkbook()) {
             source.writeSheets(workbook, data);
@@ -77,7 +77,28 @@ class AnnouncementExportTest {
             assertThat(first.getCell(4).getStringCellValue()).isEqualTo("a.pdf, b.pdf");
             Row second = workbook.getSheet("공지").getRow(2);
             assertThat(second.getCell(1).getStringCellValue()).isEqualTo("게시 예정");
-            assertThat(second.getCell(3).getStringCellValue()).hasSize(32_767).endsWith("…(잘림)");
+        }
+    }
+
+    @Test
+    @DisplayName("한 칸 상한(32,767자)을 넘는 본문은 '내용(이어서)' 열에 나눠 적어 하나도 버리지 않는다")
+    void writeSheets_SplitsOversizedContentWithoutLoss() throws Exception {
+        // 상한 경계에 이모지(두 글자 한 쌍)가 걸리도록 만든다.
+        String longText = "가".repeat(32_766) + "😀" + "나".repeat(40_000) + "끝";
+
+        try (Workbook workbook = new XSSFWorkbook()) {
+            source.writeSheets(workbook, data(
+                    row("짧은", "글", AT, false), row("긴", longText, AT, false)));
+
+            Row header = workbook.getSheet("공지").getRow(0);
+            assertThat(header.getCell(7).getStringCellValue()).isEqualTo("내용(이어서)");
+            assertThat(header.getCell(8).getStringCellValue()).isEqualTo("내용(이어서)");
+            Row row = workbook.getSheet("공지").getRow(2);
+            assertThat(row.getCell(3).getStringCellValue()).isEqualTo("가".repeat(32_766));
+            assertThat(row.getCell(3).getStringCellValue()
+                    + row.getCell(7).getStringCellValue()
+                    + row.getCell(8).getStringCellValue()).isEqualTo(longText);
+            assertThat(workbook.getSheet("공지").getRow(1).getCell(7)).isNull();
         }
     }
 
