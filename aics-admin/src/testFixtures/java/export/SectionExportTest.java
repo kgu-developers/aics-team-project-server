@@ -15,6 +15,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.time.Clock;
 import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.course.domain.Course;
@@ -68,6 +72,77 @@ class SectionExportTest {
         mvc = MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade))
                 .setControllerAdvice(new GlobalExceptionHandler(event -> { }))
                 .build();
+    }
+
+    @Test
+    void serializesQueriesAndReleasesLimitWhenProviderFails() throws Exception {
+        CountDownLatch querying = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExportSheetProvider blocking = new TestProvider("blocking") {
+            @Override
+            public void write(Workbook workbook, Long sectionId) {
+                querying.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                throw new IllegalStateException("provider failure");
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(blocking), Clock.systemUTC(), transactions);
+        var body = exporter.download(2026, SemesterType.FALL, null, null, "professor");
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> {
+                assertThatThrownBy(() -> body.writeTo(new ByteArrayOutputStream()))
+                        .isInstanceOf(IllegalStateException.class).hasMessage("provider failure");
+            });
+            try {
+                assertThat(querying.await(5, TimeUnit.SECONDS)).isTrue();
+                CountDownLatch started = new CountDownLatch(1);
+                var next = executor.submit(() -> {
+                    started.countDown();
+                    return exporter.download(2026, SemesterType.FALL, null, null, "professor");
+                });
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> next.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                release.countDown();
+                first.get(5, TimeUnit.SECONDS);
+                assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+            } finally {
+                release.countDown();
+            }
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void fileTransferDoesNotBlockOtherExportQueries() throws Exception {
+        TestProvider files = new TestProvider("files") {
+            @Override
+            public PreparedFiles prepareFiles(Long sectionId) {
+                return (zip, folder) -> {
+                    var executor = Executors.newSingleThreadExecutor();
+                    try {
+                        var next = executor.submit(() -> facade.download(2026, SemesterType.FALL, null, null, "professor"));
+                        try {
+                            assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+                        } catch (Exception e) {
+                            next.cancel(true);
+                            throw new IOException(e);
+                        }
+                    } finally {
+                        executor.shutdownNow();
+                    }
+                };
+            }
+        };
+        facade = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions);
+        facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(new ByteArrayOutputStream());
     }
 
     @Test

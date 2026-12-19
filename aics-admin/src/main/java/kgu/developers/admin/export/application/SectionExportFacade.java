@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -35,6 +37,8 @@ public class SectionExportFacade {
     private final SectionQueryService sectionQueryService;
     private final Clock serviceClock;
     private final TransactionTemplate providerTransaction;
+    // 공유 DB 풀을 보호하되 파일 전송 중에는 다른 내보내기의 조회를 허용한다.
+    private final ReentrantLock queryLock = new ReentrantLock(true);
     private final Map<String, ExportSheetProvider> providers = new TreeMap<>();
 
     public SectionExportFacade(SectionQueryService sectionQueryService, List<ExportSheetProvider> providers, Clock serviceClock,
@@ -68,7 +72,7 @@ public class SectionExportFacade {
         if (year < 1 || semester == null) {
             throw new CustomException(GlobalExceptionCode.INVALID_INPUT);
         }
-        List<SectionDetail> owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)
+        List<SectionDetail> owned = withQueryLimit(() -> sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester))
                 .stream()
                 .sorted(Comparator.comparing(detail -> detail.section().getId()))
                 .toList();
@@ -144,13 +148,27 @@ public class SectionExportFacade {
 
     private <T> T withCurrentAccess(Long sectionId, String professorId, int year, SemesterType semester,
             Supplier<T> action) {
-        return providerTransaction.execute(status -> {
+        return withQueryLimit(() -> providerTransaction.execute(status -> {
             boolean owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)
                     .stream().anyMatch(detail -> detail.section().getId().equals(sectionId));
             if (!owned) {
                 throw new AccessDeniedException("해당 학기의 현재 담당 분반만 내보낼 수 있습니다.");
             }
             return action.get();
-        });
+        }));
+    }
+
+    private <T> T withQueryLimit(Supplier<T> action) {
+        try {
+            queryLock.lockInterruptibly();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("내보내기 조회 대기가 중단되었습니다.");
+        }
+        try {
+            return action.get();
+        } finally {
+            queryLock.unlock();
+        }
     }
 }
