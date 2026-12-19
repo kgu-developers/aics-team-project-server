@@ -31,6 +31,20 @@ class AuditLogQueryServiceTest {
     private AuditLogQueryService auditLogQueryService;
 
     @Test
+    @DisplayName("getSectionActivities는 분반 조건으로 감사 로그를 조회한다")
+    void getSectionActivities() {
+        Pageable pageable = PageRequest.of(0, 20);
+        AuditLog auditLog = AuditLog.builder().id(1L).build();
+        Page<AuditLog> activities = new PageImpl<>(List.of(auditLog), pageable, 1);
+        given(auditLogRepository.findAllBySectionId(10L, pageable)).willReturn(activities);
+
+        Page<AuditLog> result = auditLogQueryService.getSectionActivities(10L, pageable);
+
+        assertThat(result).isSameAs(activities);
+        verify(auditLogRepository).findAllBySectionId(10L, pageable);
+    }
+
+    @Test
     @DisplayName("getTeamHistories는 분반과 팀 조건으로 감사 로그를 조회한다")
     void getTeamHistories() {
         Pageable pageable = PageRequest.of(0, 20);

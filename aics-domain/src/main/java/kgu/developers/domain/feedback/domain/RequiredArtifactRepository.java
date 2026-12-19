@@ -9,4 +9,6 @@ public interface RequiredArtifactRepository {
     Optional<RequiredArtifact> findById(Long id);
 
     List<RequiredArtifact> findAllByMilestoneId(Long milestoneId);
+
+    List<RequiredArtifact> findAllByMilestoneIds(List<Long> milestoneIds);
 }

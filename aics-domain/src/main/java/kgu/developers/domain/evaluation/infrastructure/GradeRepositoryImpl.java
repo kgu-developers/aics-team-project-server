@@ -42,4 +42,12 @@ public class GradeRepositoryImpl implements GradeRepository {
                 .toList();
     }
 
+    @Override
+    public List<Grade> findAllBySectionId(Long sectionId) {
+        return jpaRepository.findAllBySectionIdAndDeletedAtIsNull(sectionId)
+                .stream()
+                .map(GradeJpaEntity::toDomain)
+                .toList();
+    }
+
 }

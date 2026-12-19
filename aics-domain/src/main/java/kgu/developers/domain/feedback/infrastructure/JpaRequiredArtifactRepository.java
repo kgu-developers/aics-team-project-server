@@ -9,4 +9,6 @@ public interface JpaRequiredArtifactRepository extends JpaRepository<RequiredArt
     Optional<RequiredArtifactJpaEntity> findByIdAndDeletedAtIsNull(Long id);
 
     List<RequiredArtifactJpaEntity> findAllByMilestoneIdAndDeletedAtIsNullOrderByIdAsc(Long milestoneId);
+
+    List<RequiredArtifactJpaEntity> findAllByMilestoneIdInAndDeletedAtIsNullOrderByIdAsc(List<Long> milestoneIds);
 }
