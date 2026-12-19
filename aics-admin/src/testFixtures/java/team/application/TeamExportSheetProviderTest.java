@@ -40,7 +40,6 @@ class TeamExportSheetProviderTest {
         if(period.equals("expired")) section=Section.builder().id(7L).code("01").contactVisibleFrom(LocalDateTime.now().minusDays(2)).contactVisibleUntil(LocalDateTime.now().minusDays(1)).build();
         var detail=new SectionDetail(section,Course.builder().id(1L).name("프로젝트").year(2026).semester(SemesterType.FALL).build(),null);
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(detail));
-        given(sections.isActiveSectionOwnedByProfessor(7L,"professor")).willReturn(true);
         given(query.getBySectionId(7L)).willReturn(List.of(TeamExportSheetWriterTest.team(1,"규칙","금",
             List.of(TeamExportSheetWriterTest.member(1,true,"01012345678")))));
         var facade=facade(List.of(provider));
@@ -86,7 +85,7 @@ class TeamExportSheetProviderTest {
     void reassignmentBeforeProviderPreventsContactQueryAndZipCompletion() throws Exception {
         owned();
         var stream=facade(List.of(provider)).download(2026,SemesterType.FALL,null,List.of("team"),"professor");
-        given(sections.isActiveSectionOwnedByProfessor(7L,"professor")).willReturn(false);
+        given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of());
         var bytes=new ByteArrayOutputStream();
         assertThatThrownBy(() -> stream.writeTo(bytes)).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(query);
@@ -96,7 +95,6 @@ class TeamExportSheetProviderTest {
     private void owned() {
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("01").build(),Course.builder().name("과목").build(),null)));
-        given(sections.isActiveSectionOwnedByProfessor(7L,"professor")).willReturn(true);
     }
     private SectionExportFacade facade(List<ExportSheetProvider> providers) {
         return new SectionExportFacade(sections,providers,Clock.systemUTC(),mock(PlatformTransactionManager.class));
