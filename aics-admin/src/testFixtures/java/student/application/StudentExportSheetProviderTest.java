@@ -59,7 +59,6 @@ class StudentExportSheetProviderTest {
         var course = Course.builder().year(2026).semester(SemesterType.FALL).build();
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
             .willReturn(List.of(new SectionDetail(section, course, null)));
-        given(sections.isActiveSectionOwnedByProfessor(7L, "professor")).willReturn(true);
         given(query.getBySectionId(7L)).willReturn(List.of(new StudentExportData(7L, 1L, "001", "학생", "x@y",
             "+8210", "컴공", "3", Role.STUDENT, Status.ACTIVE, LocalDateTime.now())));
         ExportSheetProvider other = new ExportSheetProvider() {
