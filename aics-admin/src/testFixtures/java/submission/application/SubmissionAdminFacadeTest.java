@@ -97,6 +97,7 @@ class SubmissionAdminFacadeTest {
     private DocumentFeedbackRepository documentFeedbackRepository;
     private ProposalSectionRepository proposalSectionRepository;
     private TeamMemberQueryService teamMemberQueryService;
+    private FakeFileStorage fileStorage;
     private SubmissionAdminFacade submissionAdminFacade;
     private Long teamId;
 
@@ -118,7 +119,7 @@ class SubmissionAdminFacadeTest {
         submissionVersionRepository = new FakeSubmissionVersionRepository();
         submissionArtifactRepository = new FakeSubmissionArtifactRepository();
         fileObjectRepository = new FakeFileObjectRepository();
-        FakeFileStorage fileStorage = new FakeFileStorage();
+        fileStorage = org.mockito.Mockito.spy(new FakeFileStorage());
         userRepository = new FakeUserRepository();
         userRepository.save(User.create(
                 "202412345", "member@kyonggi.ac.kr", "팀원학생", "pw", UserGlobalRole.USER, "010-0000-0001"));
@@ -468,6 +469,46 @@ class SubmissionAdminFacadeTest {
                 .downloadArtifactsZip(submission.getId(), PROFESSOR);
 
         assertThat(zipEntryNames(download)).containsExactlyInAnyOrder("report.pdf", "report-2.pdf");
+    }
+
+    @Test
+    void downloadArtifactsZip_RechecksOwnershipBeforeFirstFile() {
+        var download = prepareTwoFileDownload();
+        given(sectionQueryService.isActiveSectionOwnedByProfessor(SECTION_ID, PROFESSOR)).willReturn(false);
+
+        assertThatThrownBy(() -> download.body().writeTo(new ByteArrayOutputStream()))
+                .isInstanceOf(AccessDeniedException.class);
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never())
+                .download(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void downloadArtifactsZip_ReassignmentDuringFirstFilePreventsOpeningSecondFile() {
+        var download = prepareTwoFileDownload();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            given(sectionQueryService.isActiveSectionOwnedByProfessor(SECTION_ID, PROFESSOR)).willReturn(false);
+            return invocation.callRealMethod();
+        }).when(fileStorage).download("submissions/first");
+
+        assertThatThrownBy(() -> download.body().writeTo(new ByteArrayOutputStream()))
+                .isInstanceOf(AccessDeniedException.class);
+        org.mockito.Mockito.verify(fileStorage).download("submissions/first");
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).download("submissions/second");
+    }
+
+    private SubmissionArtifactsZipDownload prepareTwoFileDownload() {
+        Submission submission = submissionRepository.save(Submission.create(teamId, MILESTONE_ID));
+        SubmissionVersion version = submissionVersionRepository.save(SubmissionVersion.create(
+                submission.getId(), 1, "설명", "변경사항", "202412345", false));
+        submission.recordNewVersion(version.getVersion());
+        submissionRepository.save(submission);
+        given(sectionQueryService.isActiveSectionOwnedByProfessor(SECTION_ID, PROFESSOR)).willReturn(true);
+        for (String name : List.of("first", "second")) {
+            FileObject file = fileObjectRepository.save(FileObject.create(
+                    "202412345", "submissions/" + name, name + ".pdf", "application/pdf", 100L, false, null));
+            submissionArtifactRepository.saveAll(List.of(SubmissionArtifact.file(version.getId(), null, file.getId())));
+        }
+        return submissionAdminFacade.downloadArtifactsZip(submission.getId(), PROFESSOR);
     }
 
     private List<String> zipEntryNames(SubmissionArtifactsZipDownload download) throws Exception {
