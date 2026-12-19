@@ -46,7 +46,6 @@ class TopicExportSheetProviderTest {
     @BeforeEach void setUp() {
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("TEST").classTime("금").build(),null,null)));
-        given(sections.isActiveSectionOwnedByProfessor(7L,"professor")).willReturn(true);
         given(query.getBySectionId(7L)).willReturn(List.of(new TopicExportData(1L,"팀",null,List.of(),List.of(),List.of())));
     }
 
@@ -96,7 +95,7 @@ class TopicExportSheetProviderTest {
 
     @Test void reassignmentAfterInitialAuthorizationPreventsTopicQuery() {
         var download=facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor");
-        given(sections.isActiveSectionOwnedByProfessor(7L,"professor")).willReturn(false);
+        given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of());
         assertThatThrownBy(() -> download.writeTo(new ByteArrayOutputStream())).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(query);
     }

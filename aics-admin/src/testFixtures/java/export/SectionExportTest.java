@@ -4,10 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.times;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -19,6 +15,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.time.Clock;
 import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.course.domain.Course;
@@ -33,12 +33,14 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.mockito.ArgumentCaptor;
 
 import kgu.developers.admin.export.application.ExportSheetProvider;
 import kgu.developers.admin.export.application.SectionExportFacade;
@@ -51,9 +53,14 @@ class SectionExportTest {
 
     private static final String URL = "/api/v1/admin/exports?year=2026&semester=FALL";
     private final SectionQueryService sections = mock(SectionQueryService.class);
-    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final TestProvider meeting = new TestProvider("meeting");
     private final TestProvider students = new TestProvider("students");
+    private final AbstractPlatformTransactionManager transactions = new AbstractPlatformTransactionManager() {
+        protected Object doGetTransaction() { return new Object(); }
+        protected void doBegin(Object transaction, TransactionDefinition definition) { }
+        protected void doCommit(DefaultTransactionStatus status) { }
+        protected void doRollback(DefaultTransactionStatus status) { }
+    };
     private SectionExportFacade facade;
     private MockMvc mvc;
 
@@ -61,11 +68,81 @@ class SectionExportTest {
     void setUp() {
         List<SectionDetail> owned = List.of(section(1L));
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(owned);
-        given(sections.isActiveSectionOwnedByProfessor(anyLong(), eq("professor"))).willReturn(true);
         facade = new SectionExportFacade(sections, List.of(students, meeting), Clock.systemUTC(), transactions);
         mvc = MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade))
                 .setControllerAdvice(new GlobalExceptionHandler(event -> { }))
                 .build();
+    }
+
+    @Test
+    void serializesQueriesAndReleasesLimitWhenProviderFails() throws Exception {
+        CountDownLatch querying = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExportSheetProvider blocking = new TestProvider("blocking") {
+            @Override
+            public void write(Workbook workbook, Long sectionId) {
+                querying.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                throw new IllegalStateException("provider failure");
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(blocking), Clock.systemUTC(), transactions);
+        var body = exporter.download(2026, SemesterType.FALL, null, null, "professor");
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> {
+                assertThatThrownBy(() -> body.writeTo(new ByteArrayOutputStream()))
+                        .isInstanceOf(IllegalStateException.class).hasMessage("provider failure");
+            });
+            try {
+                assertThat(querying.await(5, TimeUnit.SECONDS)).isTrue();
+                CountDownLatch started = new CountDownLatch(1);
+                var next = executor.submit(() -> {
+                    started.countDown();
+                    return exporter.download(2026, SemesterType.FALL, null, null, "professor");
+                });
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> next.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                release.countDown();
+                first.get(5, TimeUnit.SECONDS);
+                assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+            } finally {
+                release.countDown();
+            }
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void fileTransferDoesNotBlockOtherExportQueries() throws Exception {
+        TestProvider files = new TestProvider("files") {
+            @Override
+            public PreparedFiles prepareFiles(Long sectionId) {
+                return (zip, folder) -> {
+                    var executor = Executors.newSingleThreadExecutor();
+                    try {
+                        var next = executor.submit(() -> facade.download(2026, SemesterType.FALL, null, null, "professor"));
+                        try {
+                            assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+                        } catch (Exception e) {
+                            next.cancel(true);
+                            throw new IOException(e);
+                        }
+                    } finally {
+                        executor.shutdownNow();
+                    }
+                };
+            }
+        };
+        facade = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions);
+        facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(new ByteArrayOutputStream());
     }
 
     @Test
@@ -101,65 +178,6 @@ class SectionExportTest {
         mvc.perform(get(URL).param("sectionIds", "1").principal(principal()))
                 .andExpect(status().isForbidden()).andExpect(request().asyncNotStarted());
         assertThat(meeting.workbook).isNull();
-    }
-
-    @Test
-    void checksAuthorityAndReadsEachProviderInANewReadOnlySnapshot() throws Exception {
-        var output = new ByteArrayOutputStream();
-        facade.download(2026, SemesterType.FALL, null, List.of("meeting"), "professor").writeTo(output);
-
-        var definitions = ArgumentCaptor.forClass(TransactionDefinition.class);
-        verify(transactions, times(2)).getTransaction(definitions.capture());
-        assertThat(definitions.getAllValues()).allSatisfy(definition -> {
-            assertThat(definition.isReadOnly()).isTrue();
-            assertThat(definition.getIsolationLevel()).isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        });
-    }
-
-    @Test
-    void reassignmentAfterRequestDeniesProviderBeforeReadingData() {
-        var download = facade.download(2026, SemesterType.FALL, null, List.of("meeting"), "professor");
-        given(sections.isActiveSectionOwnedByProfessor(1L, "professor")).willReturn(false);
-        var output = new ByteArrayOutputStream();
-
-        assertThatThrownBy(() -> download.writeTo(output)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        assertThat(meeting.workbook).isNull();
-        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
-            .doesNotContain("PK\u0005\u0006");
-    }
-
-    @Test
-    void reassignmentBetweenProvidersPreventsLaterSheetReads() {
-        given(sections.isActiveSectionOwnedByProfessor(1L, "professor")).willReturn(true, false);
-        var output = new ByteArrayOutputStream();
-
-        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
-            .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        assertThat(meeting.workbook).isNotNull();
-        assertThat(students.workbook).isNull();
-        assertClosed(meeting);
-    }
-
-    @Test
-    void reassignmentBeforeFilePhasePreventsFileReads() {
-        boolean[] called = {false};
-        TestProvider files = new TestProvider("files") {
-            @Override
-            public void writeFiles(java.util.zip.ZipOutputStream zip, String folder, Long sectionId) {
-                called[0] = true;
-            }
-        };
-        var exporter = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions);
-        var download = exporter.download(2026, SemesterType.FALL, null, null, "professor");
-        given(sections.isActiveSectionOwnedByProfessor(1L, "professor")).willReturn(true, false);
-        var output = new ByteArrayOutputStream();
-
-        assertThatThrownBy(() -> download.writeTo(output)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        assertThat(files.workbook).isNotNull();
-        assertThat(called[0]).isFalse();
-        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
-            .doesNotContain("PK\u0005\u0006");
     }
 
     @Test
@@ -226,14 +244,17 @@ class SectionExportTest {
         int[] calls = {0};
         TestProvider files = new TestProvider("files") {
             @Override
-            public void writeFiles(java.util.zip.ZipOutputStream zip, String folder, Long sectionId)
-                    throws IOException {
-                calls[0]++;
-                assertThat(sectionId).isEqualTo(1L);
-                assertThat(folder).isEqualTo("2026-2_학기종료_데이터/분반01/");
-                zip.putNextEntry(new java.util.zip.ZipEntry(folder + "제출원본/팀명/제안서/원본.txt"));
-                zip.write("original".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                zip.closeEntry();
+            public PreparedFiles prepareFiles(Long sectionId) {
+                assertReadTransaction();
+                return (zip, folder) -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    calls[0]++;
+                    assertThat(sectionId).isEqualTo(1L);
+                    assertThat(folder).isEqualTo("2026-2_학기종료_데이터/분반01/");
+                    zip.putNextEntry(new java.util.zip.ZipEntry(folder + "제출원본/팀명/제안서/원본.txt"));
+                    zip.write("original".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                };
             }
         };
         SectionExportFacade exporter = new SectionExportFacade(sections, List.of(students, files), Clock.systemUTC(), transactions);
@@ -260,9 +281,8 @@ class SectionExportTest {
     void abortsArchiveWhenFileProviderFails() {
         TestProvider failure = new TestProvider("failure") {
             @Override
-            public void writeFiles(java.util.zip.ZipOutputStream zip, String folder, Long sectionId)
-                    throws IOException {
-                throw new IOException("file download failed");
+            public PreparedFiles prepareFiles(Long sectionId) {
+                return (zip, folder) -> { throw new IOException("file download failed"); };
             }
         };
         SectionExportFacade exporter = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC(), transactions);
@@ -270,6 +290,126 @@ class SectionExportTest {
         assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
                 .isInstanceOf(IOException.class).hasMessage("file download failed");
         assertClosed(failure);
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("PK\u0005\u0006");
+    }
+
+    @Test
+    void rejectsReassignmentBeforeStreamingWithoutCallingProvider() {
+        var response = facade.download(2026, SemesterType.FALL, null, null, "professor");
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                .willReturn(List.of());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
+        assertThat(meeting.workbook).isNull();
+        assertThat(students.workbook).isNull();
+        assertIncomplete(output);
+    }
+
+    @Test
+    void rechecksOwnershipBeforeNextProvider() {
+        List<SectionDetail> owned = List.of(section(1L), section(2L));
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                .willReturn(owned);
+        TestProvider reassigning = new TestProvider("first") {
+            public void write(Workbook workbook, Long sectionId) {
+                super.write(workbook, sectionId);
+                given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                        .willReturn(List.of());
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(reassigning, students),
+                Clock.systemUTC(), transactions);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(students.workbook).isNull();
+        assertClosed(reassigning);
+        assertIncomplete(output);
+    }
+
+    @Test
+    void rechecksOwnershipBeforeNextSection() {
+        List<SectionDetail> remaining = List.of(section(1L));
+        List<SectionDetail> owned = List.of(section(1L), section(2L));
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                .willReturn(owned);
+        TestProvider files = new TestProvider("files") {
+            public PreparedFiles prepareFiles(Long sectionId) {
+                assertThat(sectionId).isEqualTo(1L);
+                return (zip, folder) ->
+                    given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                            .willReturn(remaining);
+            }
+            public void write(Workbook workbook, Long sectionId) {
+                assertThat(sectionId).isEqualTo(1L);
+                super.write(workbook, sectionId);
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(files),
+                Clock.systemUTC(), transactions);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+                .isInstanceOf(AccessDeniedException.class);
+        assertIncomplete(output);
+    }
+
+    @Test
+    void rechecksOwnershipBeforePreparingFiles() {
+        TestProvider reassigning = new TestProvider("files") {
+            public void write(Workbook workbook, Long sectionId) {
+                super.write(workbook, sectionId);
+                given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                        .willReturn(List.of());
+            }
+            public PreparedFiles prepareFiles(Long sectionId) {
+                throw new AssertionError("권한 상실 후 파일 조회가 실행됨");
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(reassigning),
+                Clock.systemUTC(), transactions);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+                .isInstanceOf(AccessDeniedException.class);
+        assertIncomplete(output);
+    }
+
+    @Test
+    void checksAccessAndProviderInSameNewReadTransaction() throws Exception {
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willAnswer(call -> {
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                assertReadTransaction();
+                TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() { });
+            }
+            return List.of(section(1L));
+        });
+        TestProvider checking = new TestProvider("checking") {
+            public void write(Workbook workbook, Long sectionId) {
+                assertReadTransaction();
+                assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+                super.write(workbook, sectionId);
+            }
+            public PreparedFiles prepareFiles(Long sectionId) {
+                assertReadTransaction();
+                assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+                return (zip, folder) -> assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            }
+        };
+        SectionExportFacade exporter = new SectionExportFacade(sections, List.of(checking),
+                Clock.systemUTC(), transactions);
+        exporter.download(2026, SemesterType.FALL, null, null, "professor").writeTo(new ByteArrayOutputStream());
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+    }
+
+    private static void assertReadTransaction() {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+        assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+        assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    }
+
+    private void assertIncomplete(ByteArrayOutputStream output) {
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
                 .doesNotContain("PK\u0005\u0006");
     }
