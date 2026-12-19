@@ -12,6 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Clock;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.User;
+import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -42,10 +46,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 class StudentExportSheetProviderTest {
     private final StudentExportQueryService query = mock(StudentExportQueryService.class);
     private final SectionQueryService sections = mock(SectionQueryService.class);
+    private final UserQueryService users = mock(UserQueryService.class);
+    private final TokenRevocationStore revocations = mock(TokenRevocationStore.class);
+    private final User admin = mock(User.class);
     private SectionExportFacade facade;
 
     @BeforeEach
     void setUp() {
+        given(users.getUserByStudentNumber("professor")).willReturn(admin);
+        given(admin.getGlobalRole()).willReturn(UserGlobalRole.ADMIN);
         var section = Section.builder().id(7L).code("01").classTime("금").build();
         var course = Course.builder().year(2026).semester(SemesterType.FALL).build();
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
@@ -65,12 +74,12 @@ class StudentExportSheetProviderTest {
             }
         };
         facade = new SectionExportFacade(sections, List.of(new StudentExportSheetProvider(query), other),
-            Clock.systemUTC(), mock(PlatformTransactionManager.class));
+            Clock.systemUTC(), mock(PlatformTransactionManager.class), users, revocations);
     }
 
     @Test
     void otherSelectionSkipsStudentQuery() throws Exception {
-        facade.download(2026, SemesterType.FALL, null, List.of("other"), "professor")
+        facade.download(2026, SemesterType.FALL, null, List.of("other"), "professor", 1L)
             .writeTo(new ByteArrayOutputStream());
 
         verifyNoInteractions(query);
