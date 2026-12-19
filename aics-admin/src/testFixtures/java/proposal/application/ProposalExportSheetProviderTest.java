@@ -20,6 +20,10 @@ import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.project.application.query.ProposalExportData;
 import kgu.developers.domain.project.application.query.ProposalExportQueryService;
 import kgu.developers.domain.section.application.query.SectionQueryService;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.User;
+import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import kgu.developers.domain.section.domain.Section;
 import kgu.developers.domain.section.domain.SectionDetail;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -31,6 +35,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 class ProposalExportSheetProviderTest {
     private final ProposalExportQueryService query = mock(ProposalExportQueryService.class);
+    private static final Long TOKEN_ISSUED_AT = 1234L;
+    private final UserQueryService users = mock(UserQueryService.class);
+    private final TokenRevocationStore revocations = mock(TokenRevocationStore.class);
     private final SectionQueryService sections = mock(SectionQueryService.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ProposalExportSheetProvider provider = new ProposalExportSheetProvider(query);
@@ -38,10 +45,12 @@ class ProposalExportSheetProviderTest {
         public String key() { return "other"; }
         public void write(Workbook workbook, Long sectionId) { workbook.createSheet("다른 항목"); }
     };
-    private final SectionExportFacade facade = new SectionExportFacade(sections, List.of(provider, other), Clock.systemUTC(), transactions);
+    private final SectionExportFacade facade = new SectionExportFacade(sections, List.of(provider, other), Clock.systemUTC(), transactions, users, revocations);
 
     @BeforeEach
     void setUp() {
+        given(users.getUserByStudentNumber("professor")).willReturn(
+                User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("SEC-07").classTime("월 1-3").build(), null, null)));
         given(query.getBySectionId(7L)).willReturn(List.of(
@@ -90,11 +99,11 @@ class ProposalExportSheetProviderTest {
 
     @Test
     void rejectsOtherProfessorsSectionsAndOtherTermsBeforeQueryingProposal() {
-        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, List.of(99L), List.of("proposal"), "professor"))
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, List.of(99L), List.of("proposal"), "professor", TOKEN_ISSUED_AT))
             .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> facade.download(2025, SemesterType.FALL, List.of(7L), List.of("proposal"), "professor"))
+        assertThatThrownBy(() -> facade.download(2025, SemesterType.FALL, List.of(7L), List.of("proposal"), "professor", TOKEN_ISSUED_AT))
             .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, List.of(7L), List.of("proposal"), "outsider"))
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, List.of(7L), List.of("proposal"), "outsider", TOKEN_ISSUED_AT))
             .isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(query);
     }
@@ -103,7 +112,7 @@ class ProposalExportSheetProviderTest {
     void queryFailureAbortsArchiveWithoutNormalZipDirectory() {
         given(query.getBySectionId(7L)).willThrow(new IllegalStateException("query failed"));
         var output = new ByteArrayOutputStream();
-        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("proposal"), "professor").writeTo(output))
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("proposal"), "professor", TOKEN_ISSUED_AT).writeTo(output))
             .isInstanceOf(IllegalStateException.class).hasMessage("query failed");
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
             .doesNotContain("PK\u0005\u0006");
@@ -111,7 +120,7 @@ class ProposalExportSheetProviderTest {
 
     private ZipInputStream archive(List<String> include) throws Exception {
         var output = new ByteArrayOutputStream();
-        facade.download(2026, SemesterType.FALL, null, include, "professor").writeTo(output);
+        facade.download(2026, SemesterType.FALL, null, include, "professor", TOKEN_ISSUED_AT).writeTo(output);
         return new ZipInputStream(new ByteArrayInputStream(output.toByteArray()));
     }
 }
