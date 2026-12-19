@@ -46,6 +46,12 @@ spring:
       max-file-size: ${MAX_FILE_SIZE:100MB}
       max-request-size: ${MAX_REQUEST_SIZE:110MB}
 
+  # ZIP 스트리밍 다운로드(통합 내보내기·제출물)는 전체 전송이 비동기 timeout을 받는다.
+  # 미설정 시 Tomcat 기본 30초라 대용량 ZIP이 전송 도중 끊긴다.
+  mvc:
+    async:
+      request-timeout: 30m
+
   data:
     redis:
       host: ${REDIS_HOST:localhost}
