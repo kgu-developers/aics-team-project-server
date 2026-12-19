@@ -148,27 +148,17 @@ class SubmissionExportQueryServiceTest {
     }
 
     @Test
-    @DisplayName("첫 제출이 마감 뒤면 지각, 버전별 지각 여부도 따로 적는다")
-    void getSubmissionExport_MarksLateSubmissions() {
+    @DisplayName("지각 여부는 현재 마감이 아니라 제출할 때 저장한 값을 쓴다(제출 현황은 첫 제출 기준)")
+    void getSubmissionExport_UsesStoredLateFlag() {
         Submission submission = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 2);
-        version(submission.getId(), 1, FINAL_DUE.plusHours(1));
-        version(submission.getId(), 2, FINAL_DUE.plusDays(1));
+        // 마감이 나중에 바뀐 상황: 저장된 값이 지금 마감과 비교한 결과와 반대다.
+        version(submission.getId(), 1, FINAL_DUE.minusHours(2), true);
+        version(submission.getId(), 2, FINAL_DUE.plusDays(1), false);
 
         SubmissionExportData data = queryService.getSubmissionExport(SECTION_ID);
 
         assertThat(data.submissions().get(0).late()).isTrue();
-        assertThat(data.versions()).extracting(SubmissionExportData.VersionRow::late).containsExactly(true, true);
-    }
-
-    @Test
-    @DisplayName("마감 전에 낸 제출은 지각이 아니다")
-    void getSubmissionExport_OnTimeSubmissionIsNotLate() {
-        Submission submission = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 1);
-        version(submission.getId(), 1, FINAL_DUE.minusHours(2));
-
-        SubmissionExportData data = queryService.getSubmissionExport(SECTION_ID);
-
-        assertThat(data.submissions().get(0).late()).isFalse();
+        assertThat(data.versions()).extracting(SubmissionExportData.VersionRow::late).containsExactly(true, false);
     }
 
     @Test
@@ -265,8 +255,13 @@ class SubmissionExportQueryServiceTest {
     }
 
     private SubmissionVersion version(Long submissionId, int version, LocalDateTime submittedAt) {
+        return version(submissionId, version, submittedAt, false);
+    }
+
+    private SubmissionVersion version(Long submissionId, int version, LocalDateTime submittedAt, boolean late) {
         return submissionVersionRepository.save(SubmissionVersion.builder()
-                .submissionId(submissionId).version(version).submittedBy("20261234").submittedAt(submittedAt).build());
+                .submissionId(submissionId).version(version).submittedBy("20261234").submittedAt(submittedAt)
+                .late(late).build());
     }
 
     private Long file(String fileName, long size, boolean deleted) {
