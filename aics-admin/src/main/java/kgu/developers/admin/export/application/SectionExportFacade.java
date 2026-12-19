@@ -11,12 +11,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import kgu.developers.common.exception.CustomException;
@@ -30,11 +34,17 @@ public class SectionExportFacade {
 
     private final SectionQueryService sectionQueryService;
     private final Clock serviceClock;
+    private final TransactionTemplate providerTransaction;
     private final Map<String, ExportSheetProvider> providers = new TreeMap<>();
 
-    public SectionExportFacade(SectionQueryService sectionQueryService, List<ExportSheetProvider> providers, Clock serviceClock) {
+    public SectionExportFacade(SectionQueryService sectionQueryService, List<ExportSheetProvider> providers, Clock serviceClock,
+            PlatformTransactionManager transactionManager) {
         this.sectionQueryService = sectionQueryService;
         this.serviceClock = serviceClock;
+        this.providerTransaction = new TransactionTemplate(transactionManager);
+        this.providerTransaction.setReadOnly(true);
+        this.providerTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.providerTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         for (ExportSheetProvider provider : providers) {
             String key = provider.key();
             if (key == null || key.isBlank() || this.providers.putIfAbsent(key, provider) != null) {
@@ -83,6 +93,7 @@ public class SectionExportFacade {
                 .append("기준 학기: ").append(year).append(" / ").append(semester).append("\n")
                 .append("선택 항목: ").append(String.join(", ", keys.stream().sorted().toList())).append("\n")
                 .append("기준: 각 항목은 추출 시점의 현재 데이터를 조회하며 전체 데이터의 동일 시점 스냅샷은 아닙니다.\n")
+                .append("인가: 각 Provider 조회는 담당권·학기를 재확인한 DB 스냅샷을 사용합니다. 확정된 파일의 전송은 트랜잭션 밖에서 진행합니다.\n")
                 .append("누락 상태: 선택한 항목의 Provider가 제공하지 않는 제출 원본과 PDF는 포함하지 않습니다.\n")
                 .append("데이터 조회·파일 생성 실패 시 다운로드를 중단합니다. 전송 중 실패한 ZIP은 다시 다운로드해야 합니다.\n");
         for (SectionDetail detail : selectedSections) {
@@ -90,7 +101,7 @@ public class SectionExportFacade {
                     .append(detail.section().getName()).append(" (ID: ")
                     .append(detail.section().getId()).append(")\n");
         }
-        return outputStream -> writeZip(outputStream, root, readme.toString(), selectedSections, selected);
+        return outputStream -> writeZip(outputStream, root, readme.toString(), selectedSections, selected, professorId, year, semester);
     }
 
     private String folderName(SectionDetail detail) {
@@ -98,7 +109,8 @@ public class SectionExportFacade {
     }
 
     private void writeZip(OutputStream outputStream, String root, String readme,
-            List<SectionDetail> sections, List<ExportSheetProvider> selected) throws IOException {
+            List<SectionDetail> sections, List<ExportSheetProvider> selected, String professorId,
+            int year, SemesterType semester) throws IOException {
         try (ExportZipOutputStream zip = new ExportZipOutputStream(outputStream)) {
             zip.putNextEntry(new ZipEntry(root + "README.txt"));
             zip.write(readme.getBytes(StandardCharsets.UTF_8));
@@ -108,7 +120,10 @@ public class SectionExportFacade {
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
                     workbook.setCompressTempFiles(true);
                     for (ExportSheetProvider provider : selected) {
-                        provider.write(workbook, detail.section().getId());
+                        withCurrentAccess(detail.section().getId(), professorId, year, semester, () -> {
+                            provider.write(workbook, detail.section().getId());
+                            return null;
+                        });
                     }
                     zip.putNextEntry(new ZipEntry(folder + folderName(detail) + "_학기결과.xlsx"));
                     workbook.write(zip);
@@ -117,10 +132,25 @@ public class SectionExportFacade {
                 zip.putNextEntry(new ZipEntry(folder + "제출원본/"));
                 zip.closeEntry();
                 for (ExportSheetProvider provider : selected) {
-                    provider.writeFiles(zip, folder, detail.section().getId());
+                    ExportSheetProvider.PreparedFiles files = withCurrentAccess(
+                            detail.section().getId(), professorId, year, semester,
+                            () -> provider.prepareFiles(detail.section().getId()));
+                    files.writeTo(zip, folder);
                 }
             }
             zip.finish();
         }
+    }
+
+    private <T> T withCurrentAccess(Long sectionId, String professorId, int year, SemesterType semester,
+            Supplier<T> action) {
+        return providerTransaction.execute(status -> {
+            boolean owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)
+                    .stream().anyMatch(detail -> detail.section().getId().equals(sectionId));
+            if (!owned) {
+                throw new AccessDeniedException("해당 학기의 현재 담당 분반만 내보낼 수 있습니다.");
+            }
+            return action.get();
+        });
     }
 }
