@@ -38,6 +38,13 @@ public class FakeSubmissionMemberConfirmationRepository implements SubmissionMem
     }
 
     @Override
+    public List<SubmissionMemberConfirmation> findAllBySubmissionIdIn(List<Long> submissionIds) {
+        return store.values().stream()
+            .filter(confirmation -> submissionIds.contains(confirmation.getSubmissionId()))
+            .toList();
+    }
+
+    @Override
     public Optional<SubmissionMemberConfirmation> findBySubmissionIdAndUserId(Long submissionId, String userId) {
         return store.values().stream()
             .filter(confirmation -> confirmation.getSubmissionId().equals(submissionId))

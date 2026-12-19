@@ -28,6 +28,16 @@ public class SubmissionMemberConfirmationRepositoryImpl implements SubmissionMem
     }
 
     @Override
+    public List<SubmissionMemberConfirmation> findAllBySubmissionIdIn(List<Long> submissionIds) {
+        if (submissionIds.isEmpty()) {
+            return List.of();
+        }
+        return jpaRepository.findAllBySubmissionIdIn(submissionIds).stream()
+                .map(SubmissionMemberConfirmationJpaEntity::toDomain)
+                .toList();
+    }
+
+    @Override
     public Optional<SubmissionMemberConfirmation> findBySubmissionIdAndUserId(Long submissionId, String userId) {
         return jpaRepository.findBySubmissionIdAndUserId(submissionId, userId)
                 .map(SubmissionMemberConfirmationJpaEntity::toDomain);
