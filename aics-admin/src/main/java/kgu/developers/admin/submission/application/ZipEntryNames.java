@@ -42,6 +42,17 @@ public final class ZipEntryNames {
         return cleaned;
     }
 
+    // 폴더 이름이 겹치면 뒤에 번호를 붙인다. 폴더에는 확장자가 없으므로 "v1.0" 같은 점 앞에 번호를 끼우지 않는다.
+    public static String uniqueFolderName(Set<String> usedNames, String folderName) {
+        String base = sanitizeFolderName(folderName);
+        String candidate = base;
+        int suffix = 2;
+        while (!usedNames.add(candidate)) {
+            candidate = base + "-" + suffix++;
+        }
+        return candidate;
+    }
+
     public static String uniqueName(Set<String> usedNames, String name) {
         if (usedNames.add(name)) {
             return name;
