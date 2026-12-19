@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -62,7 +63,8 @@ public class ProposalExportQueryService {
     private List<ProposalExportData> loadBatch(List<Team> teams) {
         List<Long> teamIds = teams.stream().map(Team::getId).toList();
         Map<Long, Project> projects = projectRepository.findAllByTeamIdIn(teamIds).stream()
-            .collect(toMap(Project::getTeamId, project -> project));
+            .collect(toMap(Project::getTeamId, project -> project,
+                BinaryOperator.minBy(Comparator.comparing(Project::getId))));
         List<Long> projectIds = projects.values().stream().map(Project::getId).sorted().toList();
         List<TeamMember> members = memberRepository.findAllByTeamIdIn(teamIds);
         List<ProposalSection> sections = projectIds.isEmpty() ? List.of() : sectionRepository.findAllByProjectIdIn(projectIds);

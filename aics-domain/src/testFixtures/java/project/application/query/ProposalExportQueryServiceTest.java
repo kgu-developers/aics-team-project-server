@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
@@ -29,6 +30,8 @@ import kgu.developers.domain.teamMember.domain.TeamMemberRepository;
 import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ProposalExportQueryServiceTest {
     private final TeamRepository teams = mock(TeamRepository.class);
@@ -75,6 +78,23 @@ class ProposalExportQueryServiceTest {
         assertThat(row.sections().get(1).completedAt()).isEqualTo(now);
         ((com.fasterxml.jackson.databind.node.ObjectNode) project.getDataConfiguration().get(0)).put("name", "수정");
         assertThat(row.proposal().dataConfiguration().get(0).get("name").asText()).isEqualTo("데이터");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void duplicateActiveProjectsUseOldestInsteadOfFailing(boolean newestFirst) throws Exception {
+        given(teams.findAllBySectionId(7L)).willReturn(List.of(team(1L), team(2L)));
+        Project oldest = project(11L, 1L);
+        Project newest = project(30L, 1L);
+        Project other = project(21L, 2L);
+        given(projects.findAllByTeamIdIn(List.of(1L, 2L))).willReturn(newestFirst
+            ? List.of(newest, oldest, other) : List.of(oldest, newest, other));
+
+        var result = service.getBySectionId(7L);
+
+        assertThat(result).extracting(row -> row.proposal().id()).containsExactly(11L, 21L);
+        verify(sections).findAllByProjectIdIn(List.of(11L, 21L));
+        verify(approvals).findAllByProjectIdIn(List.of(11L, 21L));
     }
 
     @Test
