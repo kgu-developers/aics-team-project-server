@@ -52,7 +52,7 @@ class StudentExportSheetProviderTest {
             .willReturn(List.of(new SectionDetail(section, course, null)));
         given(sections.isActiveSectionOwnedByProfessor(7L, "professor")).willReturn(true);
         given(query.getBySectionId(7L)).willReturn(List.of(new StudentExportData(7L, 1L, "001", "학생", "x@y",
-            "+8210", "컴공", Role.STUDENT, Status.ACTIVE, LocalDateTime.now())));
+            "+8210", "컴공", "3", Role.STUDENT, Status.ACTIVE, LocalDateTime.now())));
         ExportSheetProvider other = new ExportSheetProvider() {
             @Override
             public String key() {
@@ -94,6 +94,8 @@ class StudentExportSheetProviderTest {
                 workbooks++;
                 try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                     assertThat(workbook.getSheet("학생명단").getRow(1).getCell(3).getStringCellValue()).isEqualTo("001");
+                    assertThat(workbook.getSheet("학생명단").getRow(0).getCell(8).getStringCellValue()).isEqualTo("학년");
+                    assertThat(workbook.getSheet("학생명단").getRow(1).getCell(8).getStringCellValue()).isEqualTo("3");
                     assertThat(workbook.getSheet("기타")).isNull();
                 }
             }

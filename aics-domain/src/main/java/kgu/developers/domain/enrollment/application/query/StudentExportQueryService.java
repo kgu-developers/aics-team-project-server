@@ -32,7 +32,7 @@ public class StudentExportQueryService {
             User user = users.get(enrollment.getUserId());
             return new StudentExportData(sectionId, enrollment.getId(), enrollment.getUserId(), user == null ? null : user.getName(),
                 user == null ? null : user.getEmail(), user == null ? null : user.getPhone(),
-                user == null ? null : user.getMajor(), enrollment.getRole(), enrollment.getStatus(),
+                user == null ? null : user.getMajor(), enrollment.getGrade(), enrollment.getRole(), enrollment.getStatus(),
                 enrollment.getCreatedAt());
         }).toList();
     }

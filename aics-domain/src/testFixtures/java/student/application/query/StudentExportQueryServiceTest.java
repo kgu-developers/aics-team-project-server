@@ -49,6 +49,7 @@ class StudentExportQueryServiceTest {
         List<StudentExportData> rows = query.getBySectionId(7L);
 
         assertThat(rows).extracting(StudentExportData::studentNumber).containsExactly("001", "002", "003");
+        assertThat(rows).extracting(StudentExportData::grade).containsExactly("3", "3", "3");
         assertThat(rows.get(0).status()).isEqualTo(Status.ACTIVE);
         assertThat(rows.get(1).role()).isEqualTo(Role.ASSISTANT);
         assertThat(rows.get(1).status()).isEqualTo(Status.WITHDRAWN);
@@ -56,8 +57,22 @@ class StudentExportQueryServiceTest {
         assertThat(rows.get(1).name()).isEqualTo("조교");
         assertThat(rows.get(1).email()).isEqualTo("a@x");
         assertThat(rows.get(1).major()).isEqualTo("컴공");
-        assertThat(rows.get(2)).isEqualTo(new StudentExportData(7L, 3L, "003", null, null, null, null,
+        assertThat(rows.get(2)).isEqualTo(new StudentExportData(7L, 3L, "003", null, null, null, null, "3",
             Role.STUDENT, Status.ACTIVE, null));
+    }
+
+    @Test
+    void missingGradeRemainsNullWithOrWithoutUser() {
+        given(enrollments.findAllBySectionId(7L)).willReturn(List.of(
+            Enrollment.create(7L, "001", Role.STUDENT, Status.ACTIVE),
+            Enrollment.create(7L, "002", Role.STUDENT, Status.WITHDRAWN)));
+        given(users.getUsersByStudentNumbersIncludingDeleted(List.of("001", "002")))
+            .willReturn(List.of(User.builder().studentNumber("001").name("학생").build()));
+
+        List<StudentExportData> rows = query.getBySectionId(7L);
+
+        assertThat(rows).extracting(StudentExportData::grade).containsExactly(null, null);
+        assertThat(rows).extracting(StudentExportData::studentNumber).containsExactly("001", "002");
     }
 
     @Test
