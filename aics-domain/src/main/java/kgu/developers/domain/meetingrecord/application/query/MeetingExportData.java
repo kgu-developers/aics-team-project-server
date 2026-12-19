@@ -18,6 +18,7 @@ public record MeetingExportData(
 
     // 회의록 한 건. 본문(content)은 엑셀 셀 한 칸에 담기지 않을 수 있어 ZIP의 .md 파일로도 따로 내보낸다.
     public record RecordRow(
+            Long teamId,
             String teamName,
             String title,
             MeetingPhase phase,

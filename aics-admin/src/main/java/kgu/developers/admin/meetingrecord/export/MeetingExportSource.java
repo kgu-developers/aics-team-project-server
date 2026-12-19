@@ -43,12 +43,16 @@ public class MeetingExportSource {
 
     // "팀명/회의록/회의일시_제목.pdf" 형태의 ZIP 안 경로와 PDF를 만들 회의록을 짝지어 돌려준다(앞에 붙는 최상위 폴더는
     // 호출하는 쪽이 정한다). PDF 본문은 ZIP에 쓸 때 하나씩 만들 수 있도록 여기서는 만들지 않는다(전체를 메모리에 쌓지 않기 위해).
+    // 폴더는 팀 ID마다 따로 만들어, 정리한 이름이 같아지는 팀(예: "A/B"와 "A_B")의 회의록이 섞이지 않는다.
     // 같은 팀에서 날짜와 제목이 같은 회의록이 있어도 서로 덮어쓰지 않도록 폴더마다 중복을 피한다.
     public List<ExportDocument> documents(MeetingExportData data) {
+        Set<String> usedTeamFolders = new HashSet<>();
+        Map<Long, String> teamFolders = new HashMap<>();
         Map<String, Set<String>> usedNamesByFolder = new HashMap<>();
         List<ExportDocument> documents = new ArrayList<>();
         for (MeetingExportData.RecordRow record : data.records()) {
-            String folder = ZipEntryNames.sanitizeFolderName(record.teamName()) + "/" + FOLDER;
+            String folder = teamFolders.computeIfAbsent(record.teamId(),
+                    id -> ZipEntryNames.uniqueFolderName(usedTeamFolders, record.teamName())) + "/" + FOLDER;
             String name = ZipEntryNames.uniqueName(
                     usedNamesByFolder.computeIfAbsent(folder, key -> new HashSet<>()),
                     ZipEntryNames.sanitizeFileName(fileStem(record) + ".pdf"));

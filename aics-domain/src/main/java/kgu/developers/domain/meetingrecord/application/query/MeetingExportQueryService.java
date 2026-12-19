@@ -99,6 +99,7 @@ public class MeetingExportQueryService {
         List<RecordRow> recordRows = records.stream()
                 .sorted(byTeamThenTime)
                 .map(record -> new RecordRow(
+                        record.getTeamId(),
                         teamNames.get(record.getTeamId()),
                         record.getTitle(),
                         record.getPhase(),

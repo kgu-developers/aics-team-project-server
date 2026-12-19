@@ -84,7 +84,7 @@ class MeetingExportSheetWriterTest {
     @DisplayName("수식처럼 읽힐 수 있는 팀명·제목·본문·사유는 문자열로 고정한다")
     void write_QuotePrefixesFormulaLikeValues() throws Exception {
         MeetingExportData.RecordRow record = new MeetingExportData.RecordRow(
-                "=HYPERLINK(\"http://x\")", "+제목", MeetingPhase.FINAL, AT, "-장소", KIM, List.of(), List.of(),
+                1L, "=HYPERLINK(\"http://x\")", "+제목", MeetingPhase.FINAL, AT, "-장소", KIM, List.of(), List.of(),
                 0, "@본문", AT, AT);
         MeetingExportData.ActionRow action = new MeetingExportData.ActionRow(
                 "1팀", "회의", KIM, "\t=cmd", MeetingActionStatus.TODO, null, AT, AT);
@@ -107,7 +107,7 @@ class MeetingExportSheetWriterTest {
     @DisplayName("한 칸 상한(32,767자)을 넘는 본문은 잘라 쓰고 전체는 PDF 파일을 보라고 알린다")
     void write_TruncatesOversizedContent() throws Exception {
         MeetingExportData.RecordRow record = new MeetingExportData.RecordRow(
-                "1팀", "긴 회의", MeetingPhase.PROPOSAL, AT, null, KIM, List.of(), List.of(),
+                1L, "1팀", "긴 회의", MeetingPhase.PROPOSAL, AT, null, KIM, List.of(), List.of(),
                 0, "가".repeat(40_000), AT, AT);
 
         try (Workbook workbook = write(new MeetingExportData(List.of(record), List.of(), List.of()))) {
@@ -142,7 +142,7 @@ class MeetingExportSheetWriterTest {
 
     private static MeetingExportData data() {
         MeetingExportData.RecordRow record = new MeetingExportData.RecordRow(
-                "1팀", "1차 회의", MeetingPhase.MID_CHECK, AT, "스터디룸", KIM, List.of(KIM, WITHDRAWN),
+                1L, "1팀", "1차 회의", MeetingPhase.MID_CHECK, AT, "스터디룸", KIM, List.of(KIM, WITHDRAWN),
                 List.of("제안서 제출", "중간점검"), 2, "회의 본문", AT, AT.plusHours(5));
         MeetingExportData.ActionRow action = new MeetingExportData.ActionRow(
                 "1팀", "1차 회의", WITHDRAWN, "API 정리", MeetingActionStatus.IN_PROGRESS,

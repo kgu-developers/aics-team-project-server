@@ -47,7 +47,7 @@ class MeetingPdfWriterTest {
     @Test
     @DisplayName("제목·본문·장소가 비어 있어도 PDF가 만들어진다")
     void render_HandlesNullValues() throws Exception {
-        RecordRow record = new RecordRow("1팀", null, null, null, null, null, List.of(), List.of(), 0, null, null, null);
+        RecordRow record = new RecordRow(1L, "1팀", null, null, null, null, null, List.of(), List.of(), 0, null, null, null);
 
         assertThat(new PdfReader(MeetingPdfWriter.render(record)).getNumberOfPages()).isEqualTo(1);
     }
@@ -56,7 +56,7 @@ class MeetingPdfWriterTest {
     @DisplayName("작성자와 참석자가 다르면 둘 다 PDF에 적힌다")
     void render_WritesAuthorAndParticipantsSeparately() throws Exception {
         SectionArtifactMember park = new SectionArtifactMember("20269999", "박민수");
-        RecordRow record = new RecordRow("1팀", "회의", MeetingPhase.FINAL, AT, "스터디룸", park, List.of(KIM),
+        RecordRow record = new RecordRow(1L, "1팀", "회의", MeetingPhase.FINAL, AT, "스터디룸", park, List.of(KIM),
                 List.of(), 0, "본문", AT, AT);
 
         String text = textOf(MeetingPdfWriter.render(record));
@@ -89,7 +89,7 @@ class MeetingPdfWriterTest {
     }
 
     private static RecordRow record(String title, String content) {
-        return new RecordRow("1팀", title, MeetingPhase.MID_CHECK, AT, "스터디룸", KIM, List.of(KIM),
+        return new RecordRow(1L, "1팀", title, MeetingPhase.MID_CHECK, AT, "스터디룸", KIM, List.of(KIM),
                 List.of("제안서 제출"), 0, content, AT, AT);
     }
 }

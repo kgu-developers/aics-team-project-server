@@ -121,9 +121,23 @@ class MeetingExportSourceTest {
         assertThat(files.get(0).path()).isEqualTo("1팀/회의록/2026-11-10_1405_" + "가".repeat(60) + ".pdf");
     }
 
+    @Test
+    @DisplayName("정리한 이름이 같아지는 팀은 폴더를 나눠 회의록이 섞이지 않는다")
+    void documents_SeparatesTeamFoldersById() {
+        MeetingExportData data = dataOf(
+                record("A/B", "회의", AT, "본문"),
+                record("A_B", "회의", AT, "본문"),
+                record("A/B", "회의", AT, "본문"));
+
+        assertThat(source.documents(data)).extracting(ExportDocument::path).containsExactly(
+                "A_B/회의록/2026-11-10_1405_회의.pdf",
+                "A_B-2/회의록/2026-11-10_1405_회의.pdf",
+                "A_B/회의록/2026-11-10_1405_회의-2.pdf");
+    }
+
     private static MeetingExportData.RecordRow record(String team, String title, LocalDateTime at, String content) {
         return new MeetingExportData.RecordRow(
-                team, title, MeetingPhase.PROPOSAL, at, "스터디룸", KIM, List.of(KIM), List.of(), 0, content, at, at);
+                (long) java.util.Objects.hashCode(team), team, title, MeetingPhase.PROPOSAL, at, "스터디룸", KIM, List.of(KIM), List.of(), 0, content, at, at);
     }
 
     private static MeetingExportData dataOf(MeetingExportData.RecordRow... records) {
