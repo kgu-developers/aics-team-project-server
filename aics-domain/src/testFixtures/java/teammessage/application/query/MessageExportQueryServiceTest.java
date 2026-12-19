@@ -2,6 +2,8 @@ package teammessage.application.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -10,6 +12,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import kgu.developers.domain.midreport.domain.MidReport;
+import kgu.developers.domain.midreport.domain.MidReportRepository;
+import kgu.developers.domain.milestone.domain.Milestone;
+import kgu.developers.domain.milestone.domain.MilestoneRepository;
+import kgu.developers.domain.milestone.domain.MilestoneSchedule;
+import kgu.developers.domain.milestone.domain.MilestoneStatus;
+import kgu.developers.domain.milestone.domain.MilestoneType;
+import kgu.developers.domain.project.domain.Project;
 import kgu.developers.domain.team.domain.Status;
 import kgu.developers.domain.team.domain.Team;
 import kgu.developers.domain.teammessage.application.query.MessageExportData;
@@ -20,6 +30,7 @@ import kgu.developers.domain.teammessage.domain.TeamMessageRelatedType;
 import kgu.developers.domain.teamthread.domain.TeamThread;
 import kgu.developers.domain.user.domain.User;
 import kgu.developers.domain.user.domain.UserGlobalRole;
+import mock.repository.FakeProjectRepository;
 import mock.repository.FakeTeamMessageRepository;
 import mock.repository.FakeTeamRepository;
 import mock.repository.FakeTeamThreadRepository;
@@ -34,6 +45,9 @@ class MessageExportQueryServiceTest {
     private FakeTeamThreadRepository threadRepository;
     private FakeTeamMessageRepository messageRepository;
     private MessageExportQueryService queryService;
+    private FakeProjectRepository projectRepository;
+    private MilestoneRepository milestoneRepository;
+    private MidReportRepository midReportRepository;
 
     @BeforeEach
     void setUp() {
@@ -45,8 +59,12 @@ class MessageExportQueryServiceTest {
                 "20261234", "a@kyonggi.ac.kr", "김철수", "pw", UserGlobalRole.USER, "010-0000-0001"));
         userRepository.save(User.create(
                 "prof", "p@kyonggi.ac.kr", "이교수", "pw", UserGlobalRole.ADMIN, "010-0000-0002"));
+        projectRepository = new FakeProjectRepository();
+        milestoneRepository = mock(MilestoneRepository.class);
+        midReportRepository = mock(MidReportRepository.class);
         queryService = new MessageExportQueryService(
-                teamRepository, threadRepository, messageRepository, userRepository);
+                teamRepository, threadRepository, messageRepository, userRepository,
+                projectRepository, milestoneRepository, midReportRepository);
     }
 
     @Test
@@ -132,6 +150,54 @@ class MessageExportQueryServiceTest {
 
         thread(SECTION_ID, "2팀");
         assertThat(queryService.getMessageExport(SECTION_ID)).isEqualTo(MessageExportData.EMPTY);
+    }
+
+    @Test
+    @DisplayName("제안서·중간 보고서 쪽지는 문서 번호와 제목을 적고, 삭제된 문서와 남의 팀 문서는 제목을 적지 않는다")
+    void getMessageExport_ResolvesRelatedDocuments() {
+        Long mine = thread(SECTION_ID, "1팀");
+        Long other = thread(SECTION_ID, "2팀");
+        Long myTeam = threadRepository.findById(mine).orElseThrow().getTeamId();
+        Long otherTeam = threadRepository.findById(other).orElseThrow().getTeamId();
+        Long proposalId = projectRepository.save(
+                Project.builder().teamId(myTeam).title("추천 서비스").build()).getId();
+        given(milestoneRepository.findAllBySectionIdOrderByWeekNumber(SECTION_ID)).willReturn(List.of(
+                Milestone.restore(10L, SECTION_ID, "중간점검", null, 8, MilestoneStatus.PUBLISHED,
+                        new MilestoneSchedule(null, AT, null, null, null, null), MilestoneType.MID_REPORT)));
+        MidReport myReport = midReport(31L, myTeam, "1차 보고서");
+        MidReport othersReport = midReport(32L, otherTeam, "남의 보고서");
+        given(midReportRepository.findAllByMilestoneId(10L)).willReturn(List.of(myReport, othersReport));
+
+        sendAbout(mine, TeamMessageRelatedType.PROPOSAL, proposalId, AT);
+        sendAbout(mine, TeamMessageRelatedType.MID_REPORT, 31L, AT.plusMinutes(1));
+        sendAbout(mine, TeamMessageRelatedType.MID_REPORT, 32L, AT.plusMinutes(2));
+        sendAbout(mine, TeamMessageRelatedType.MID_REPORT, 999L, AT.plusMinutes(3));
+        sendAbout(mine, TeamMessageRelatedType.MEETING, 5L, AT.plusMinutes(4));
+        sendAbout(mine, TeamMessageRelatedType.GENERAL, null, AT.plusMinutes(5));
+
+        assertThat(queryService.getMessageExport(SECTION_ID).messages())
+                .extracting(MessageRow::documentId, MessageRow::documentTitle)
+                .containsExactly(
+                        tuple(proposalId, "추천 서비스"),
+                        tuple(31L, "중간점검 · 1차 보고서"),
+                        tuple(32L, null),
+                        tuple(null, null),
+                        tuple(5L, null),
+                        tuple(null, null));
+    }
+
+    private MidReport midReport(Long id, Long teamId, String title) {
+        MidReport report = mock(MidReport.class);
+        given(report.getId()).willReturn(id);
+        given(report.getTeamId()).willReturn(teamId);
+        given(report.getTitle()).willReturn(title);
+        return report;
+    }
+
+    private void sendAbout(Long threadId, TeamMessageRelatedType type, Long relatedId, LocalDateTime at) {
+        messageRepository.save(TeamMessage.builder()
+                .threadId(threadId).senderId("prof").message("글").relatedType(type).relatedId(relatedId)
+                .createdAt(at).build());
     }
 
     private Long thread(Long sectionId, String teamName) {

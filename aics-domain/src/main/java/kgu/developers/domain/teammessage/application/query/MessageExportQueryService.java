@@ -18,6 +18,13 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import kgu.developers.domain.midreport.domain.MidReport;
+import kgu.developers.domain.midreport.domain.MidReportRepository;
+import kgu.developers.domain.milestone.domain.Milestone;
+import kgu.developers.domain.milestone.domain.MilestoneRepository;
+import kgu.developers.domain.milestone.domain.MilestoneType;
+import kgu.developers.domain.project.domain.Project;
+import kgu.developers.domain.project.domain.ProjectRepository;
 import kgu.developers.domain.submission.application.query.SectionArtifactMember;
 import kgu.developers.domain.submission.application.query.TeamNameOrder;
 import kgu.developers.domain.team.domain.Team;
@@ -45,6 +52,9 @@ public class MessageExportQueryService {
     private final TeamThreadRepository teamThreadRepository;
     private final TeamMessageRepository teamMessageRepository;
     private final UserRepository userRepository;
+    private final ProjectRepository projectRepository;
+    private final MilestoneRepository milestoneRepository;
+    private final MidReportRepository midReportRepository;
 
     public MessageExportData getMessageExport(Long sectionId) {
         List<Team> teams = teamRepository.findAllBySectionId(sectionId).stream()
@@ -72,6 +82,9 @@ public class MessageExportQueryService {
             return MessageExportData.EMPTY;
         }
         Map<String, User> senders = sendersOf(messages);
+        List<Long> teamIds = teams.stream().map(Team::getId).toList();
+        Map<Long, Document> proposals = proposalsOf(teamIds);
+        Map<Long, Document> midReports = midReportsOf(sectionId);
 
         Comparator<TeamMessage> byTime = Comparator
                 .comparing(TeamMessage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
@@ -82,15 +95,21 @@ public class MessageExportQueryService {
 
         List<MessageRow> messageRows = messages.stream()
                 .sorted(byTeamThenTime)
-                .map(message -> new MessageRow(
-                        teamNames.get(teamIdByThreadId.get(message.getThreadId())),
-                        message.getCreatedAt(),
-                        person(senders, message.getSenderId()),
-                        isProfessor(senders.get(message.getSenderId())),
-                        message.getRelatedType(),
-                        message.getMessage(),
-                        message.isImportant(),
-                        message.getBroadcastId() != null))
+                .map(message -> {
+                    Long teamId = teamIdByThreadId.get(message.getThreadId());
+                    Document document = documentOf(message, teamId, proposals, midReports);
+                    return new MessageRow(
+                            teamNames.get(teamId),
+                            message.getCreatedAt(),
+                            person(senders, message.getSenderId()),
+                            isProfessor(senders.get(message.getSenderId())),
+                            message.getRelatedType(),
+                            document.id(),
+                            document.title(),
+                            message.getMessage(),
+                            message.isImportant(),
+                            message.getBroadcastId() != null);
+                })
                 .toList();
 
         // 일괄 발송은 팀마다 한 줄씩 저장되므로 broadcastId로 묶어 한 건으로 보여 준다.
@@ -116,6 +135,53 @@ public class MessageExportQueryService {
                 .toList();
 
         return new MessageExportData(messageRows, broadcastRows);
+    }
+
+    private Map<Long, Document> proposalsOf(List<Long> teamIds) {
+        return projectRepository.findAllByTeamIdIn(teamIds).stream()
+                .collect(toMap(Project::getId,
+                        project -> new Document(project.getId(), project.getTeamId(), project.getTitle()),
+                        (first, ignored) -> first));
+    }
+
+    // 중간 보고서는 "단계명 · 보고서 제목"으로 적어 같은 팀의 여러 보고서를 구분한다.
+    private Map<Long, Document> midReportsOf(Long sectionId) {
+        Map<Long, Document> reports = new HashMap<>();
+        for (Milestone milestone : milestoneRepository.findAllBySectionIdOrderByWeekNumber(sectionId)) {
+            if (milestone.getType() != MilestoneType.MID_REPORT) {
+                continue;
+            }
+            for (MidReport report : midReportRepository.findAllByMilestoneId(milestone.getId())) {
+                String title = report.getTitle() == null || report.getTitle().isBlank()
+                        ? milestone.getTitle()
+                        : milestone.getTitle() + " · " + report.getTitle();
+                reports.put(report.getId(), new Document(report.getId(), report.getTeamId(), title));
+            }
+        }
+        return reports;
+    }
+
+    // 문서 번호는 요청에 담겨 온 값이라, 다른 팀의 문서를 가리키면 제목을 적지 않는다.
+    // 삭제된 문서는 번호도 적지 않는다. 그 밖의 관련 항목은 저장된 번호만 남긴다.
+    private static Document documentOf(
+            TeamMessage message, Long teamId, Map<Long, Document> proposals, Map<Long, Document> midReports) {
+        Long relatedId = message.getRelatedId();
+        Map<Long, Document> documents = switch (message.getRelatedType()) {
+            case PROPOSAL -> proposals;
+            case MID_REPORT -> midReports;
+            default -> null;
+        };
+        if (relatedId == null || documents == null) {
+            return new Document(relatedId, teamId, null);
+        }
+        Document found = documents.get(relatedId);
+        if (found == null) {
+            return new Document(null, teamId, null);
+        }
+        return found.teamId().equals(teamId) ? found : new Document(relatedId, teamId, null);
+    }
+
+    private record Document(Long id, Long teamId, String title) {
     }
 
     private List<TeamMessage> readAll(List<Long> threadIds) {

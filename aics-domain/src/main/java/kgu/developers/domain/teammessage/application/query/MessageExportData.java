@@ -20,6 +20,9 @@ public record MessageExportData(
             SectionArtifactMember sender,
             boolean fromProfessor,
             TeamMessageRelatedType relatedType,
+            // 제안서·중간 보고서 쪽지는 어느 문서에 대한 것인지 담는다. 문서가 삭제됐으면 둘 다 null이다.
+            Long documentId,
+            String documentTitle,
             String message,
             boolean important,
             boolean broadcast
