@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 public interface JpaProfessorPresentationEvaluationScoreRepository
         extends JpaRepository<ProfessorPresentationEvaluationScoreJpaEntity, Long> {
     List<ProfessorPresentationEvaluationScoreJpaEntity> findAllByEvaluationId(Long evaluationId);
+    List<ProfessorPresentationEvaluationScoreJpaEntity> findAllByEvaluationIdInAndDeletedAtIsNull(List<Long> evaluationIds);
     boolean existsByCriterionId(Long criterionId);
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM ProfessorPresentationEvaluationScoreJpaEntity score WHERE score.evaluationId = :evaluationId")

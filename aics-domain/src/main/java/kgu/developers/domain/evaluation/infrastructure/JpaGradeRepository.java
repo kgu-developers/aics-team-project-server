@@ -11,4 +11,6 @@ public interface JpaGradeRepository extends JpaRepository<GradeJpaEntity, Long> 
     Optional<GradeJpaEntity> findBySectionIdAndTeamIdAndUserIdAndDeletedAtIsNull(Long sectionId, Long teamId, String userId);
 
     List<GradeJpaEntity> findAllBySectionIdAndTeamIdAndDeletedAtIsNull(Long sectionId, Long teamId);
+
+    List<GradeJpaEntity> findAllBySectionIdAndDeletedAtIsNull(Long sectionId);
 }

@@ -1,5 +1,6 @@
 package kgu.developers.domain.evaluation.infrastructure;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Repository;
@@ -21,6 +22,13 @@ public class PeerEvaluationResponseRepositoryImpl implements PeerEvaluationRespo
     @Override
     public Optional<PeerEvaluationResponse> findById(Long id) {
         return jpaRepository.findByIdAndDeletedAtIsNull(id).map(PeerEvaluationResponseJpaEntity::toDomain);
+    }
+
+    @Override
+    public List<PeerEvaluationResponse> findAllByFormId(Long formId) {
+        return jpaRepository.findAllByFormIdAndDeletedAtIsNullOrderById(formId).stream()
+                .map(PeerEvaluationResponseJpaEntity::toDomain)
+                .toList();
     }
 
     @Override

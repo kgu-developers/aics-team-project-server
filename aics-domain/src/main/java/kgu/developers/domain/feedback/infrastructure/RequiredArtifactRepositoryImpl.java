@@ -30,4 +30,11 @@ public class RequiredArtifactRepositoryImpl implements RequiredArtifactRepositor
                 .map(RequiredArtifactJpaEntity::toDomain)
                 .toList();
     }
+
+    @Override
+    public List<RequiredArtifact> findAllByMilestoneIds(List<Long> milestoneIds) {
+        return jpaRepository.findAllByMilestoneIdInAndDeletedAtIsNullOrderByIdAsc(milestoneIds).stream()
+                .map(RequiredArtifactJpaEntity::toDomain)
+                .toList();
+    }
 }

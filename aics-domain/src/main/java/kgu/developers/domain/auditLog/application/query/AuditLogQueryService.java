@@ -18,6 +18,10 @@ public class AuditLogQueryService {
 
     private final AuditLogRepository auditLogRepository;
 
+    public Page<AuditLog> getSectionActivities(Long sectionId, Pageable pageable) {
+        return auditLogRepository.findAllBySectionId(sectionId, pageable);
+    }
+
     public Page<AuditLog> getTeamHistories(Long sectionId, Long teamId, Pageable pageable) {
         return auditLogRepository.findAllByTeam(sectionId, teamId, pageable);
     }

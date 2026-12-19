@@ -9,4 +9,6 @@ public interface JpaPeerEvaluationAnswerRepository extends JpaRepository<PeerEva
     Optional<PeerEvaluationAnswerJpaEntity> findByIdAndDeletedAtIsNull(Long id);
 
     List<PeerEvaluationAnswerJpaEntity> findAllByResponseIdAndDeletedAtIsNull(Long responseId);
+
+    List<PeerEvaluationAnswerJpaEntity> findAllByResponseIdInAndDeletedAtIsNullOrderById(List<Long> responseIds);
 }

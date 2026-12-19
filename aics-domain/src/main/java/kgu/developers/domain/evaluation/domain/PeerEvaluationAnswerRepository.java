@@ -9,4 +9,6 @@ public interface PeerEvaluationAnswerRepository {
     Optional<PeerEvaluationAnswer> findById(Long id);
 
     List<PeerEvaluationAnswer> findAllByResponseId(Long responseId);
+
+    List<PeerEvaluationAnswer> findAllByResponseIdIn(List<Long> responseIds);
 }
