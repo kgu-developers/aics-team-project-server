@@ -135,9 +135,23 @@ class MeetingExportSourceTest {
                 "A_B/회의록/2026-11-10_1405_회의-2.pdf");
     }
 
+    @Test
+    @DisplayName("PDF에는 그 회의록의 액션플랜만 짝지어진다")
+    void documents_PairsActionsByRecordId() {
+        MeetingExportData.ActionRow mine = action(1L, "내 것");
+        MeetingExportData data = new MeetingExportData(
+                List.of(record("1팀", "회의", AT, "본문")), List.of(mine, action(2L, "다른 회의")), List.of());
+
+        assertThat(source.documents(data).get(0).actions()).containsExactly(mine);
+    }
+
+    private static MeetingExportData.ActionRow action(Long recordId, String content) {
+        return new MeetingExportData.ActionRow(recordId, "1팀", "회의", KIM, content, null, null, AT, AT);
+    }
+
     private static MeetingExportData.RecordRow record(String team, String title, LocalDateTime at, String content) {
         return new MeetingExportData.RecordRow(
-                (long) java.util.Objects.hashCode(team), team, title, MeetingPhase.PROPOSAL, at, "스터디룸", KIM, List.of(KIM), List.of(), 0, content, at, at);
+                1L, (long) java.util.Objects.hashCode(team), team, title, MeetingPhase.PROPOSAL, at, "스터디룸", KIM, List.of(KIM), List.of(), 0, content, at, at);
     }
 
     private static MeetingExportData dataOf(MeetingExportData.RecordRow... records) {

@@ -99,6 +99,7 @@ public class MeetingExportQueryService {
         List<RecordRow> recordRows = records.stream()
                 .sorted(byTeamThenTime)
                 .map(record -> new RecordRow(
+                        record.getId(),
                         record.getTeamId(),
                         teamNames.get(record.getTeamId()),
                         record.getTitle(),
@@ -125,6 +126,7 @@ public class MeetingExportQueryService {
                 .map(action -> {
                     MeetingRecord record = recordsById.get(action.getMeetingRecordId());
                     return new ActionRow(
+                            record.getId(),
                             teamNames.get(record.getTeamId()),
                             record.getTitle(),
                             person(names, action.getAssigneeId()),
@@ -147,6 +149,7 @@ public class MeetingExportQueryService {
                 .map(log -> {
                     MeetingRecord record = recordsById.get(log.getMeetingRecordId());
                     return new EditLogRow(
+                            record.getId(),
                             teamNames.get(record.getTeamId()),
                             record.getTitle(),
                             person(names, log.getEditorId()),

@@ -24,11 +24,11 @@ public final class MeetingExportSheetWriter {
     public static final String EDIT_LOG_SHEET = "회의록 수정 로그";
 
     static final String[] RECORD_HEADERS = {
-            "팀", "단계", "제목", "회의 일시", "장소", "작성자", "참석자", "연결된 마일스톤",
+            "회의록 ID", "팀", "단계", "제목", "회의 일시", "장소", "작성자", "참석자", "연결된 마일스톤",
             "수정 횟수", "본문", "작성 시각", "마지막 수정 시각"};
     static final String[] ACTION_HEADERS = {
-            "팀", "회의록", "담당자", "내용", "상태", "마감 시각", "작성 시각", "마지막 수정 시각"};
-    static final String[] EDIT_LOG_HEADERS = {"팀", "회의록", "수정자", "수정 사유", "수정 시각"};
+            "회의록 ID", "팀", "회의록", "담당자", "내용", "상태", "마감 시각", "작성 시각", "마지막 수정 시각"};
+    static final String[] EDIT_LOG_HEADERS = {"회의록 ID", "팀", "회의록", "수정자", "수정 사유", "수정 시각"};
 
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     // 팀명·이름·본문은 사용자가 입력한 값이라 =HYPERLINK(...)처럼 수식으로 읽힐 수 있는 문자로 시작할 수 있다.
@@ -60,18 +60,19 @@ public final class MeetingExportSheetWriter {
         int rowNumber = 1;
         for (MeetingExportData.RecordRow source : rows) {
             Row row = sheet.createRow(rowNumber++);
-            writeText(row, 0, source.teamName(), textStyle);
-            writeText(row, 1, phaseLabel(source.phase()), textStyle);
-            writeText(row, 2, source.title(), textStyle);
-            writeText(row, 3, format(source.meetingAt()), textStyle);
-            writeText(row, 4, source.location(), textStyle);
-            writeText(row, 5, person(source.author()), textStyle);
-            writeText(row, 6, people(source.participants()), textStyle);
-            writeText(row, 7, String.join(", ", source.milestoneTitles()), textStyle);
-            row.createCell(8).setCellValue(source.editCount());
-            writeText(row, 9, source.content(), textStyle);
-            writeText(row, 10, format(source.createdAt()), textStyle);
-            writeText(row, 11, format(source.updatedAt()), textStyle);
+            row.createCell(0).setCellValue(source.recordId());
+            writeText(row, 1, source.teamName(), textStyle);
+            writeText(row, 2, phaseLabel(source.phase()), textStyle);
+            writeText(row, 3, source.title(), textStyle);
+            writeText(row, 4, format(source.meetingAt()), textStyle);
+            writeText(row, 5, source.location(), textStyle);
+            writeText(row, 6, person(source.author()), textStyle);
+            writeText(row, 7, people(source.participants()), textStyle);
+            writeText(row, 8, String.join(", ", source.milestoneTitles()), textStyle);
+            row.createCell(9).setCellValue(source.editCount());
+            writeText(row, 10, source.content(), textStyle);
+            writeText(row, 11, format(source.createdAt()), textStyle);
+            writeText(row, 12, format(source.updatedAt()), textStyle);
         }
     }
 
@@ -84,14 +85,15 @@ public final class MeetingExportSheetWriter {
         int rowNumber = 1;
         for (MeetingExportData.ActionRow source : rows) {
             Row row = sheet.createRow(rowNumber++);
-            writeText(row, 0, source.teamName(), textStyle);
-            writeText(row, 1, source.meetingTitle(), textStyle);
-            writeText(row, 2, person(source.assignee()), textStyle);
-            writeText(row, 3, source.content(), textStyle);
-            writeText(row, 4, source.status() == null ? "" : source.status().name(), textStyle);
-            writeText(row, 5, format(source.dueAt()), textStyle);
-            writeText(row, 6, format(source.createdAt()), textStyle);
-            writeText(row, 7, format(source.updatedAt()), textStyle);
+            row.createCell(0).setCellValue(source.recordId());
+            writeText(row, 1, source.teamName(), textStyle);
+            writeText(row, 2, source.meetingTitle(), textStyle);
+            writeText(row, 3, person(source.assignee()), textStyle);
+            writeText(row, 4, source.content(), textStyle);
+            writeText(row, 5, source.status() == null ? "" : source.status().name(), textStyle);
+            writeText(row, 6, format(source.dueAt()), textStyle);
+            writeText(row, 7, format(source.createdAt()), textStyle);
+            writeText(row, 8, format(source.updatedAt()), textStyle);
         }
     }
 
@@ -104,11 +106,12 @@ public final class MeetingExportSheetWriter {
         int rowNumber = 1;
         for (MeetingExportData.EditLogRow source : rows) {
             Row row = sheet.createRow(rowNumber++);
-            writeText(row, 0, source.teamName(), textStyle);
-            writeText(row, 1, source.meetingTitle(), textStyle);
-            writeText(row, 2, person(source.editor()), textStyle);
-            writeText(row, 3, source.reason(), textStyle);
-            writeText(row, 4, format(source.createdAt()), textStyle);
+            row.createCell(0).setCellValue(source.recordId());
+            writeText(row, 1, source.teamName(), textStyle);
+            writeText(row, 2, source.meetingTitle(), textStyle);
+            writeText(row, 3, person(source.editor()), textStyle);
+            writeText(row, 4, source.reason(), textStyle);
+            writeText(row, 5, format(source.createdAt()), textStyle);
         }
     }
 

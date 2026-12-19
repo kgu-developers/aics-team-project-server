@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.security.access.AccessDeniedException;
@@ -50,19 +51,22 @@ public class MeetingExportSource {
         Map<Long, String> teamFolders = new HashMap<>();
         Map<String, Set<String>> usedNamesByFolder = new HashMap<>();
         List<ExportDocument> documents = new ArrayList<>();
+        Map<Long, List<MeetingExportData.ActionRow>> actionsByRecordId = data.actions().stream()
+                .collect(Collectors.groupingBy(MeetingExportData.ActionRow::recordId));
         for (MeetingExportData.RecordRow record : data.records()) {
             String folder = teamFolders.computeIfAbsent(record.teamId(),
                     id -> ZipEntryNames.uniqueFolderName(usedTeamFolders, record.teamName())) + "/" + FOLDER;
             String name = ZipEntryNames.uniqueName(
                     usedNamesByFolder.computeIfAbsent(folder, key -> new HashSet<>()),
                     ZipEntryNames.sanitizeFileName(fileStem(record) + ".pdf"));
-            documents.add(new ExportDocument(folder + "/" + name, record));
+            documents.add(new ExportDocument(folder + "/" + name, record,
+                    actionsByRecordId.getOrDefault(record.recordId(), List.of())));
         }
         return documents;
     }
 
     public byte[] renderPdf(ExportDocument document) {
-        return MeetingPdfWriter.render(document.record());
+        return MeetingPdfWriter.render(document.record(), document.actions());
     }
 
     private static String fileStem(MeetingExportData.RecordRow record) {
@@ -76,6 +80,7 @@ public class MeetingExportSource {
         return title.isBlank() ? when : when + "_" + title;
     }
 
-    public record ExportDocument(String path, MeetingExportData.RecordRow record) {
+    public record ExportDocument(String path, MeetingExportData.RecordRow record,
+            List<MeetingExportData.ActionRow> actions) {
     }
 }

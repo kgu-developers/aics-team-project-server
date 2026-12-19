@@ -107,6 +107,8 @@ class MeetingExportQueryServiceTest {
         MeetingExportData data = queryService.getMeetingExport(SECTION_ID);
 
         assertThat(data.actions()).hasSize(2);
+        assertThat(data.actions()).extracting(MeetingExportData.ActionRow::recordId).containsOnly(record.getId());
+        assertThat(data.records()).extracting(MeetingExportData.RecordRow::recordId).containsExactly(record.getId());
         MeetingExportData.ActionRow first = data.actions().get(0);
         assertThat(first.teamName()).isEqualTo("1팀");
         assertThat(first.meetingTitle()).isEqualTo("1차 회의");
@@ -128,6 +130,7 @@ class MeetingExportQueryServiceTest {
 
         assertThat(data.editLogs()).extracting(MeetingExportData.EditLogRow::reason)
                 .containsExactly("참석자 표기 수정", "오타 수정");
+        assertThat(data.editLogs()).extracting(MeetingExportData.EditLogRow::recordId).containsOnly(edited.getId());
         assertThat(data.editLogs().get(1).editor().displayName()).isEqualTo("(탈퇴한 사용자)");
         assertThat(data.records()).extracting(MeetingExportData.RecordRow::title, MeetingExportData.RecordRow::editCount)
                 .containsExactly(
