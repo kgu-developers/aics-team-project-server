@@ -346,8 +346,8 @@ public class SubmissionAdminFacade {
     }
 
     // 화면의 "일괄 다운로드"는 팀별 최신 제출 기준이라 버전을 따로 안 받고 currentVersion을 쓴다.
-    // FileObject 조회까지 트랜잭션 안에서 전부 끝내 확정 목록으로 만든 뒤, 실제 S3 다운로드는
-    // 트랜잭션 밖(응답 스트리밍 시점)에서 fileStorage만 호출하도록 분리했다.
+    // FileObject 목록은 트랜잭션 안에서 확정하고, S3 전송은 트랜잭션 밖에서 진행한다.
+    // 각 원본을 열기 전에 현재 담당권을 재확인한다.
     public SubmissionArtifactsZipDownload downloadArtifactsZip(Long submissionId, String professorId) {
         Submission submission = submissionQueryService.getSubmission(submissionId);
         Team team = validateProfessorOwnsSubmission(submission, professorId);
@@ -364,13 +364,14 @@ public class SubmissionAdminFacade {
                 .toList();
 
         String zipFileName = team.getName() + "-submission.zip";
-        return new SubmissionArtifactsZipDownload(zipFileName, outputStream -> writeZip(fileObjects, outputStream));
+        return new SubmissionArtifactsZipDownload(zipFileName, outputStream -> writeZip(fileObjects, outputStream, team.getSectionId(), professorId));
     }
 
-    private void writeZip(List<FileObject> fileObjects, OutputStream outputStream) {
+    private void writeZip(List<FileObject> fileObjects, OutputStream outputStream, Long sectionId, String professorId) {
         Set<String> usedNames = new HashSet<>();
         try (ZipOutputStream zipOutputStream = new ZipOutputStream(outputStream)) {
             for (FileObject fileObject : fileObjects) {
+                validateProfessorOwnsSection(sectionId, professorId);
                 String entryName = uniqueEntryName(usedNames, sanitizeEntryName(fileObject.getFileName()));
                 zipOutputStream.putNextEntry(new ZipEntry(entryName));
                 try (InputStream fileInputStream = fileStorage.download(fileObject.getStorageKey())) {
@@ -430,9 +431,13 @@ public class SubmissionAdminFacade {
     private Team validateProfessorOwnsSubmission(Submission submission, String professorId) {
         Team team = teamRepository.findById(submission.getTeamId())
                 .orElseThrow(TeamNotFoundException::new);
-        if (!sectionQueryService.isActiveSectionOwnedByProfessor(team.getSectionId(), professorId)) {
+        validateProfessorOwnsSection(team.getSectionId(), professorId);
+        return team;
+    }
+
+    private void validateProfessorOwnsSection(Long sectionId, String professorId) {
+        if (!sectionQueryService.isActiveSectionOwnedByProfessor(sectionId, professorId)) {
             throw new AccessDeniedException("담당 분반의 제출만 조회할 수 있습니다.");
         }
-        return team;
     }
 }
