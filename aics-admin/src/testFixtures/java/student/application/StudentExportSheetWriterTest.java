@@ -41,6 +41,26 @@ class StudentExportSheetWriterTest {
     }
 
     @Test
+    void missingUserKeepsEnrollmentRowWithBlankProfile() throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            StudentExportSheetWriter.write(workbook, List.of(new StudentExportData(7L, 3L, "003",
+                null, null, null, null, Role.STUDENT, Status.WITHDRAWN, null)));
+
+            var sheet = workbook.getSheetAt(0);
+            assertThat(sheet.getLastRowNum()).isEqualTo(1);
+            Row row = sheet.getRow(1);
+            assertThat(row.getCell(0).getStringCellValue()).isEqualTo("7");
+            assertThat(row.getCell(1).getStringCellValue()).isEqualTo("3");
+            assertThat(row.getCell(3).getStringCellValue()).isEqualTo("003");
+            for (int column = 4; column <= 7; column++) {
+                assertThat(row.getCell(column).getStringCellValue()).isEmpty();
+            }
+            assertThat(row.getCell(8).getStringCellValue()).isEqualTo("STUDENT");
+            assertThat(row.getCell(9).getStringCellValue()).isEqualTo("WITHDRAWN");
+        }
+    }
+
+    @Test
     void emptyRosterKeepsHeader() throws Exception {
         try (var workbook = new XSSFWorkbook()) {
             StudentExportSheetWriter.write(workbook, List.of());

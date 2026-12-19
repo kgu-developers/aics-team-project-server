@@ -14,8 +14,8 @@ import kgu.developers.domain.enrollment.domain.Enrollment;
 import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.domain.enrollment.domain.Role;
 import kgu.developers.domain.enrollment.domain.Status;
+import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
-import kgu.developers.domain.user.domain.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -28,28 +28,36 @@ class StudentExportQueryServiceTest {
     private EnrollmentRepository enrollments;
 
     @Mock
-    private UserRepository users;
+    private UserQueryService users;
 
     @InjectMocks
     private StudentExportQueryService query;
 
     @Test
-    void exportsEnrollmentsOfActiveUsersInRepositoryOrderAndPreservesRoleStatus() {
+    void exportsEnrollmentsIncludingDeletedAndMissingUsersInRepositoryOrderAndPreservesRoleStatus() {
+        User deletedUser = User.builder().studentNumber("002").name("조교").email("a@x")
+            .phone("+8210").major("컴공").build();
+        deletedUser.delete();
         given(enrollments.findAllBySectionId(7L)).willReturn(List.of(
             enrollment("001", Role.STUDENT, Status.ACTIVE),
             enrollment("002", Role.ASSISTANT, Status.WITHDRAWN),
             enrollment("003", Role.STUDENT, Status.ACTIVE)));
-        given(users.findAllByStudentNumberIn(anyList())).willReturn(List.of(
-            User.builder().studentNumber("002").name("조교").email("a@x").phone("+8210").major("컴공").build(),
+        given(users.getUsersByStudentNumbersIncludingDeleted(List.of("001", "002", "003"))).willReturn(List.of(
+            deletedUser,
             User.builder().studentNumber("001").name("학생").email("b@x").phone("010").build()));
 
         List<StudentExportData> rows = query.getBySectionId(7L);
 
-        assertThat(rows).extracting(StudentExportData::studentNumber).containsExactly("001", "002");
+        assertThat(rows).extracting(StudentExportData::studentNumber).containsExactly("001", "002", "003");
         assertThat(rows.get(0).status()).isEqualTo(Status.ACTIVE);
         assertThat(rows.get(1).role()).isEqualTo(Role.ASSISTANT);
         assertThat(rows.get(1).status()).isEqualTo(Status.WITHDRAWN);
         assertThat(rows.get(1).phone()).isEqualTo("+8210");
+        assertThat(rows.get(1).name()).isEqualTo("조교");
+        assertThat(rows.get(1).email()).isEqualTo("a@x");
+        assertThat(rows.get(1).major()).isEqualTo("컴공");
+        assertThat(rows.get(2)).isEqualTo(new StudentExportData(7L, 3L, "003", null, null, null, null,
+            Role.STUDENT, Status.ACTIVE, null));
     }
 
     @Test
@@ -57,20 +65,20 @@ class StudentExportQueryServiceTest {
         given(enrollments.findAllBySectionId(7L)).willReturn(List.of());
 
         assertThat(query.getBySectionId(7L)).isEmpty();
-        verify(users, times(0)).findAllByStudentNumberIn(anyList());
+        verify(users, times(0)).getUsersByStudentNumbersIncludingDeleted(anyList());
     }
 
     @Test
     void batchesUsers() {
         given(enrollments.findAllBySectionId(7L)).willReturn(IntStream.range(0, 205)
             .mapToObj(i -> enrollment("%03d".formatted(i), Role.STUDENT, Status.ACTIVE)).toList());
-        given(users.findAllByStudentNumberIn(anyList())).willAnswer(invocation -> {
+        given(users.getUsersByStudentNumbersIncludingDeleted(anyList())).willAnswer(invocation -> {
             List<String> ids = invocation.getArgument(0);
             return ids.stream().map(id -> User.builder().studentNumber(id).build()).toList();
         });
 
         assertThat(query.getBySectionId(7L)).hasSize(205);
-        verify(users, times(3)).findAllByStudentNumberIn(anyList());
+        verify(users, times(3)).getUsersByStudentNumbersIncludingDeleted(anyList());
     }
 
     private static Enrollment enrollment(String userId, Role role, Status status) {
