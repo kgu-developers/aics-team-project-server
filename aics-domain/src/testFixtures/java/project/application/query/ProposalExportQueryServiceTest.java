@@ -147,6 +147,28 @@ class ProposalExportQueryServiceTest {
     }
 
     @Test
+    void preservesKickoffAndMembersWhenNoProjectExists() {
+        given(teams.findAllBySectionId(7L)).willReturn(List.of(team(1L)));
+        given(projects.findAllByTeamIdIn(List.of(1L))).willReturn(List.of());
+        given(members.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(member(1L, "001")));
+        given(users.getUsersByStudentNumbersIncludingDeleted(List.of("001"))).willReturn(List.of(
+            User.builder().studentNumber("001").name("김학생").build()));
+
+        var row = service.getBySectionId(7L).get(0);
+
+        assertThat(row.proposal()).isNull();
+        assertThat(row.kickoffRule()).isEqualTo("팀 규칙");
+        assertThat(row.meetingSchedule()).isEqualTo("월요일");
+        assertThat(row.members()).hasSize(1);
+        assertThat(row.members().get(0).userId()).isEqualTo("001");
+        assertThat(row.members().get(0).name()).isEqualTo("김학생");
+        assertThat(row.members().get(0).role()).isEqualTo("개발");
+        assertThat(row.members().get(0).approvedAt()).isNull();
+        assertThat(row.sections()).isEmpty();
+        verifyNoInteractions(sections, approvals, files);
+    }
+
+    @Test
     void emptySectionDoesNotQueryRelatedData() {
         given(teams.findAllBySectionId(7L)).willReturn(List.of());
         assertThat(service.getBySectionId(7L)).isEmpty();

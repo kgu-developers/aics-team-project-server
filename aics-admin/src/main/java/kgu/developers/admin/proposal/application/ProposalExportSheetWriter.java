@@ -34,17 +34,24 @@ public final class ProposalExportSheetWriter {
             String[] identity = {teamId, projectId};
             if (proposal == null) {
                 row(summary, textStyle, identity, team.teamName(), "", "", "미작성", "", "", "", "", "", "");
-                continue;
+            } else {
+                row(summary, textStyle, identity, team.teamName(), text(proposal.topicCandidateId()), proposal.title(), "작성됨",
+                    proposal.approvalStatus() == null ? "" : proposal.approvalStatus().getDescription(),
+                    proposal.completedAt() == null ? "미완료" : "완료", text(proposal.completedAt()), text(proposal.revision()),
+                    text(proposal.createdAt()), text(proposal.updatedAt()));
+                body(body, textStyle, teamId, projectId, "설명", proposal.description());
+                body(body, textStyle, teamId, projectId, "목표", proposal.goal());
+                body(body, textStyle, teamId, projectId, "저장소 URL", proposal.repositoryUrl());
             }
-            row(summary, textStyle, identity, team.teamName(), text(proposal.topicCandidateId()), proposal.title(), "작성됨",
-                proposal.approvalStatus() == null ? "" : proposal.approvalStatus().getDescription(),
-                proposal.completedAt() == null ? "미완료" : "완료", text(proposal.completedAt()), text(proposal.revision()),
-                text(proposal.createdAt()), text(proposal.updatedAt()));
-            body(body, textStyle, teamId, projectId, "설명", proposal.description());
-            body(body, textStyle, teamId, projectId, "목표", proposal.goal());
-            body(body, textStyle, teamId, projectId, "저장소 URL", proposal.repositoryUrl());
             body(body, textStyle, teamId, projectId, "팀 규칙", team.kickoffRule());
             body(body, textStyle, teamId, projectId, "회의 일정", team.meetingSchedule());
+            for (var member : team.members()) {
+                row(consent, textStyle, new String[]{teamId, projectId, member.userId()}, member.name(),
+                    member.leader() ? "팀장" : "팀원", member.role(), proposal == null ? "" : text(proposal.revision()),
+                    proposal == null ? "" : member.approvedAt() == null ? "미동의" : "동의",
+                    proposal == null ? "" : text(member.approvedAt()));
+            }
+            if (proposal == null) continue;
             body(body, textStyle, teamId, projectId, "진행 일정", proposal.projectSchedule());
             int index = 0;
             for (JsonNode item : items(proposal.dataConfiguration())) {
@@ -71,11 +78,6 @@ public final class ProposalExportSheetWriter {
                 row(sections, textStyle, new String[]{teamId, projectId, section.type().name()}, section.assigneeId(),
                     section.assigneeName(), text(section.contentVersion()), section.completedAt() == null ? "미완료" : "완료",
                     text(section.completedAt()));
-            }
-            for (var member : team.members()) {
-                row(consent, textStyle, new String[]{teamId, projectId, member.userId()}, member.name(),
-                    member.leader() ? "팀장" : "팀원", member.role(), text(proposal.revision()),
-                    member.approvedAt() == null ? "미동의" : "동의", text(member.approvedAt()));
             }
         }
     }

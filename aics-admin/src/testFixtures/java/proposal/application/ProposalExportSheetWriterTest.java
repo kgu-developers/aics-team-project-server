@@ -57,7 +57,49 @@ class ProposalExportSheetWriterTest {
         var unwritten = new ProposalExportData(7L, 1L, "팀", "규칙", "회의", null, List.of(), List.of(), Map.of());
         try (Workbook workbook = export(List.of(unwritten))) {
             assertThat(value(workbook.getSheet("제안서목록"), 1, "작성 여부")).isEqualTo("미작성");
-            assertThat(workbook.getSheet("제안서본문").getPhysicalNumberOfRows()).isEqualTo(1);
+            assertThat(workbook.getSheet("제안서본문").getPhysicalNumberOfRows()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void exportsTeamOperationAndMemberRolesWithoutAProjectOrConsent() throws Exception {
+        var unwritten = new ProposalExportData(7L, 1L, "미작성 팀", "=팀 규칙", "매주 월요일", null,
+            List.of(new ProposalExportData.Member("00123", "김학생", true, "개발", null),
+                new ProposalExportData.Member("00456", "이학생", false, "기획", null)),
+            List.of(), Map.of());
+        try (Workbook workbook = export(List.of(unwritten))) {
+            Sheet summary = workbook.getSheet("제안서목록");
+            assertThat(value(summary, 1, "작성 여부")).isEqualTo("미작성");
+            assertThat(value(summary, 1, "프로젝트 ID")).isEmpty();
+            Sheet body = workbook.getSheet("제안서본문");
+            assertThat(body.getPhysicalNumberOfRows()).isEqualTo(3);
+            assertThat(value(body, 1, "팀 ID")).isEqualTo("1");
+            assertThat(value(body, 1, "프로젝트 ID")).isEmpty();
+            assertThat(value(body, 1, "필드")).isEqualTo("팀 규칙");
+            assertThat(value(body, 1, "본문")).isEqualTo("=팀 규칙");
+            var rule = body.getRow(1).getCell(column(body, "본문"));
+            assertThat(rule.getCellType()).isEqualTo(CellType.STRING);
+            assertThat(rule.getCellStyle().getQuotePrefixed()).isTrue();
+            assertThat(value(body, 2, "필드")).isEqualTo("회의 일정");
+            assertThat(value(body, 2, "본문")).isEqualTo("매주 월요일");
+            Sheet members = workbook.getSheet("제안서팀원동의");
+            assertThat(members.getPhysicalNumberOfRows()).isEqualTo(3);
+            assertThat(value(members, 1, "학번")).isEqualTo("00123");
+            assertThat(value(members, 1, "이름")).isEqualTo("김학생");
+            assertThat(value(members, 1, "팀장 여부")).isEqualTo("팀장");
+            assertThat(value(members, 1, "역할")).isEqualTo("개발");
+            assertThat(value(members, 2, "학번")).isEqualTo("00456");
+            assertThat(value(members, 2, "팀장 여부")).isEqualTo("팀원");
+            assertThat(value(members, 2, "역할")).isEqualTo("기획");
+            for (int row = 1; row <= 2; row++) {
+                assertThat(value(members, row, "팀 ID")).isEqualTo("1");
+                for (String header : List.of("프로젝트 ID", "제안 리비전", "현재 리비전 동의 여부", "동의 시각")) {
+                    assertThat(value(members, row, header)).isEmpty();
+                }
+            }
+            for (String name : List.of("제안서데이터", "제안서화면", "제안서링크", "제안서작성현황")) {
+                assertThat(workbook.getSheet(name).getPhysicalNumberOfRows()).isEqualTo(1);
+            }
         }
     }
 
