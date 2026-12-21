@@ -30,21 +30,29 @@ import kgu.developers.common.exception.GlobalExceptionCode;
 import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.SectionDetail;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 
 @Component
 public class SectionExportFacade {
 
     private final SectionQueryService sectionQueryService;
     private final Clock serviceClock;
+    private final UserQueryService userQueryService;
+    private final TokenRevocationStore tokenRevocationStore;
     private final TransactionTemplate providerTransaction;
     // 공유 DB 풀을 보호하되 파일 전송 중에는 다른 내보내기의 조회를 허용한다.
     private final ReentrantLock queryLock = new ReentrantLock(true);
     private final Map<String, ExportSheetProvider> providers = new TreeMap<>();
 
     public SectionExportFacade(SectionQueryService sectionQueryService, List<ExportSheetProvider> providers, Clock serviceClock,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager, UserQueryService userQueryService,
+            TokenRevocationStore tokenRevocationStore) {
         this.sectionQueryService = sectionQueryService;
         this.serviceClock = serviceClock;
+        this.userQueryService = userQueryService;
+        this.tokenRevocationStore = tokenRevocationStore;
         this.providerTransaction = new TransactionTemplate(transactionManager);
         this.providerTransaction.setReadOnly(true);
         this.providerTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -68,7 +76,7 @@ public class SectionExportFacade {
     }
 
     public StreamingResponseBody download(int year, SemesterType semester, List<Long> sectionIds,
-            List<String> include, String professorId) {
+            List<String> include, String professorId, Long tokenIssuedAtMillis) {
         if (year < 1 || semester == null) {
             throw new CustomException(GlobalExceptionCode.INVALID_INPUT);
         }
@@ -97,7 +105,7 @@ public class SectionExportFacade {
                 .append("기준 학기: ").append(year).append(" / ").append(semester).append("\n")
                 .append("선택 항목: ").append(String.join(", ", keys.stream().sorted().toList())).append("\n")
                 .append("기준: 각 항목은 추출 시점의 현재 데이터를 조회하며 전체 데이터의 동일 시점 스냅샷은 아닙니다.\n")
-                .append("인가: 각 Provider 조회는 담당권·학기를 재확인한 DB 스냅샷을 사용합니다. 확정된 파일의 전송은 트랜잭션 밖에서 진행합니다.\n")
+                .append("인가: 각 Provider 조회 전에 토큰 철회를 확인하고, 관리자 권한·담당권·학기를 같은 DB 스냅샷에서 재확인합니다. 확정된 파일의 전송은 트랜잭션 밖에서 진행합니다.\n")
                 .append("누락 상태: 선택한 항목의 Provider가 제공하지 않는 제출 원본과 PDF는 포함하지 않습니다.\n")
                 .append("데이터 조회·파일 생성 실패 시 다운로드를 중단합니다. 전송 중 실패한 ZIP은 다시 다운로드해야 합니다.\n");
         for (SectionDetail detail : selectedSections) {
@@ -105,7 +113,7 @@ public class SectionExportFacade {
                     .append(detail.section().getName()).append(" (ID: ")
                     .append(detail.section().getId()).append(")\n");
         }
-        return outputStream -> writeZip(outputStream, root, readme.toString(), selectedSections, selected, professorId, year, semester);
+        return outputStream -> writeZip(outputStream, root, readme.toString(), selectedSections, selected, professorId, tokenIssuedAtMillis, year, semester);
     }
 
     private String folderName(SectionDetail detail) {
@@ -113,7 +121,7 @@ public class SectionExportFacade {
     }
 
     private void writeZip(OutputStream outputStream, String root, String readme,
-            List<SectionDetail> sections, List<ExportSheetProvider> selected, String professorId,
+            List<SectionDetail> sections, List<ExportSheetProvider> selected, String professorId, Long tokenIssuedAtMillis,
             int year, SemesterType semester) throws IOException {
         try (ExportZipOutputStream zip = new ExportZipOutputStream(outputStream)) {
             zip.putNextEntry(new ZipEntry(root + "README.txt"));
@@ -124,7 +132,7 @@ public class SectionExportFacade {
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
                     workbook.setCompressTempFiles(true);
                     for (ExportSheetProvider provider : selected) {
-                        withCurrentAccess(detail.section().getId(), professorId, year, semester, () -> {
+                        withCurrentAccess(detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester, () -> {
                             provider.write(workbook, detail.section().getId());
                             return null;
                         });
@@ -137,7 +145,7 @@ public class SectionExportFacade {
                 zip.closeEntry();
                 for (ExportSheetProvider provider : selected) {
                     ExportSheetProvider.PreparedFiles files = withCurrentAccess(
-                            detail.section().getId(), professorId, year, semester,
+                            detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester,
                             () -> provider.prepareFiles(detail.section().getId()));
                     files.writeTo(zip, folder);
                 }
@@ -146,16 +154,24 @@ public class SectionExportFacade {
         }
     }
 
-    private <T> T withCurrentAccess(Long sectionId, String professorId, int year, SemesterType semester,
+    private <T> T withCurrentAccess(Long sectionId, String professorId, Long tokenIssuedAtMillis, int year, SemesterType semester,
             Supplier<T> action) {
-        return withQueryLimit(() -> providerTransaction.execute(status -> {
-            boolean owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)
-                    .stream().anyMatch(detail -> detail.section().getId().equals(sectionId));
-            if (!owned) {
-                throw new AccessDeniedException("해당 학기의 현재 담당 분반만 내보낼 수 있습니다.");
+        return withQueryLimit(() -> {
+            if (tokenRevocationStore.isRevoked(professorId, tokenIssuedAtMillis)) {
+                throw new AccessDeniedException("인증 정보가 무효화되었습니다.");
             }
-            return action.get();
-        }));
+            return providerTransaction.execute(status -> {
+                if (userQueryService.getUserByStudentNumber(professorId).getGlobalRole() != UserGlobalRole.ADMIN) {
+                    throw new AccessDeniedException("관리자 권한이 필요합니다.");
+                }
+                boolean owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)
+                        .stream().anyMatch(detail -> detail.section().getId().equals(sectionId));
+                if (!owned) {
+                    throw new AccessDeniedException("해당 학기의 현재 담당 분반만 내보낼 수 있습니다.");
+                }
+                return action.get();
+            });
+        });
     }
 
     private <T> T withQueryLimit(Supplier<T> action) {

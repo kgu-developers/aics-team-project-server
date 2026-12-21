@@ -18,6 +18,10 @@ import kgu.developers.admin.export.application.SectionExportFacade;
 import kgu.developers.admin.export.presentation.SectionExportAdminControllerImpl;
 import kgu.developers.admin.topiccandidate.application.TopicExportSheetProvider;
 import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.User;
+import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.Section;
 import kgu.developers.domain.section.domain.SectionDetail;
@@ -33,6 +37,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class TopicExportSheetProviderTest {
+    private static final Long TOKEN_ISSUED_AT = 1234L;
+    private final UserQueryService users=mock(UserQueryService.class);
+    private final TokenRevocationStore revocations=mock(TokenRevocationStore.class);
     private final TopicExportQueryService query=mock(TopicExportQueryService.class);
     private final SectionQueryService sections=mock(SectionQueryService.class);
     private final PlatformTransactionManager transactions=mock(PlatformTransactionManager.class);
@@ -41,12 +48,14 @@ class TopicExportSheetProviderTest {
         public String key() { return "other"; }
         public void write(Workbook workbook,Long sectionId) { workbook.createSheet("다른 항목"); }
     };
-    private final SectionExportFacade facade=new SectionExportFacade(sections,List.of(topic,other),Clock.systemUTC(),transactions);
+    private final SectionExportFacade facade=new SectionExportFacade(sections,List.of(topic,other),Clock.systemUTC(),transactions,users,revocations);
 
     @BeforeEach void setUp() {
+        given(users.getUserByStudentNumber("professor")).willReturn(
+            User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("TEST").classTime("금").build(),null,null)));
-        given(query.getBySectionId(7L)).willReturn(List.of(new TopicExportData(1L,"팀",null,List.of(),List.of(),List.of())));
+        given(query.getBySectionId(7L)).willReturn(List.of(new TopicExportData(1L,"팀",null,List.of(),List.of(),List.of(),0)));
     }
 
     @Test void selectedTopicAddsFourActualSheetsAndNoFiles() throws Exception {
@@ -65,10 +74,12 @@ class TopicExportSheetProviderTest {
     @Test void httpDownloadStreamsTopicWorkbook() throws Exception {
         var mvc=MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade)).build();
         var pending=mvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL&include=topic")
-            .principal(new UsernamePasswordAuthenticationToken("professor","unused",List.of())))
+            .principal(principal()))
             .andExpect(request().asyncStarted()).andReturn();
         var response=mvc.perform(asyncDispatch(pending)).andExpect(status().isOk()).andReturn().getResponse();
         assertThat(response.getContentType()).isEqualTo("application/zip");
+        verify(revocations,times(2)).isRevoked("professor",TOKEN_ISSUED_AT);
+        verify(users,times(2)).getUserByStudentNumber("professor");
         try(var zip=new ZipInputStream(new ByteArrayInputStream(response.getContentAsByteArray()))) {
             zip.getNextEntry();zip.getNextEntry();
             try(Workbook workbook=new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
@@ -94,8 +105,23 @@ class TopicExportSheetProviderTest {
     }
 
     @Test void reassignmentAfterInitialAuthorizationPreventsTopicQuery() {
-        var download=facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor");
+        var download=facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor",TOKEN_ISSUED_AT);
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of());
+        assertThatThrownBy(() -> download.writeTo(new ByteArrayOutputStream())).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(query);
+    }
+
+    @Test void tokenRevocationAfterInitialAuthorizationPreventsTopicQuery() {
+        var download=facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor",TOKEN_ISSUED_AT);
+        given(revocations.isRevoked("professor",TOKEN_ISSUED_AT)).willReturn(true);
+        assertThatThrownBy(() -> download.writeTo(new ByteArrayOutputStream())).isInstanceOf(AccessDeniedException.class);
+        verify(revocations).isRevoked("professor",TOKEN_ISSUED_AT);
+        verifyNoInteractions(query,users);
+    }
+
+    @Test void roleRevocationAfterInitialAuthorizationPreventsTopicQuery() {
+        var download=facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor",TOKEN_ISSUED_AT);
+        given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(UserGlobalRole.USER).build());
         assertThatThrownBy(() -> download.writeTo(new ByteArrayOutputStream())).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(query);
     }
@@ -103,14 +129,20 @@ class TopicExportSheetProviderTest {
     @Test void queryFailureAbortsArchiveWithoutNormalZipDirectory() {
         given(query.getBySectionId(7L)).willThrow(new IllegalStateException("query failed"));
         var output=new ByteArrayOutputStream();
-        assertThatThrownBy(() -> facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor").writeTo(output))
+        assertThatThrownBy(() -> facade.download(2026,SemesterType.FALL,null,List.of("topic"),"professor",TOKEN_ISSUED_AT).writeTo(output))
             .isInstanceOf(IllegalStateException.class).hasMessage("query failed");
         assertThat(new String(output.toByteArray(),java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("PK\u0005\u0006");
     }
 
+    private UsernamePasswordAuthenticationToken principal() {
+        var authentication=new UsernamePasswordAuthenticationToken("professor","unused",List.of());
+        authentication.setDetails(TOKEN_ISSUED_AT);
+        return authentication;
+    }
+
     private ZipInputStream archive(List<String> include) throws Exception {
         var output=new ByteArrayOutputStream();
-        facade.download(2026,SemesterType.FALL,null,include,"professor").writeTo(output);
+        facade.download(2026,SemesterType.FALL,null,include,"professor",TOKEN_ISSUED_AT).writeTo(output);
         return new ZipInputStream(new ByteArrayInputStream(output.toByteArray()));
     }
 }

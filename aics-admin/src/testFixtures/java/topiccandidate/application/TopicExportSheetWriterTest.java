@@ -24,6 +24,7 @@ class TopicExportSheetWriterTest {
         try(Workbook workbook=export(List.of(data("제목","본문")))) {
             assertThat(workbook.getNumberOfSheets()).isEqualTo(4);
             Sheet summary=workbook.getSheet("주제선정현황");
+            assertThat(value(summary,1,"내보내기 유의사항")).isEmpty();
             assertThat(value(summary,1,"유효 후보 수")).isEqualTo("1");
             assertThat(value(summary,1,"유효 득표 수")).isEqualTo("1");
             assertThat(value(summary,1,"동의 인원")).isEqualTo("1");
@@ -46,12 +47,28 @@ class TopicExportSheetWriterTest {
             for(Sheet sheet:workbook) assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(1);
         }
         var empty=new TopicExportData(1L,"후보 없는 팀",null,List.of(),List.of(),
-            List.of(new TopicExportData.Approval("00123",null,false,null,null)));
+            List.of(new TopicExportData.Approval("00123",null,false,null,null)),0);
         try(Workbook workbook=export(List.of(empty))) {
+            assertThat(value(workbook.getSheet("주제선정현황"),1,"내보내기 유의사항")).isEmpty();
             assertThat(value(workbook.getSheet("주제선정현황"),1,"후보 연결 상태")).isEqualTo("프로젝트 없음");
             assertThat(value(workbook.getSheet("주제선정현황"),1,"유효 후보 수")).isEqualTo("0");
             assertThat(value(workbook.getSheet("주제승인현황(제안서동의)"),1,"동의 상태")).isEqualTo("프로젝트 없음");
             assertThat(value(workbook.getSheet("주제승인현황(제안서동의)"),1,"제안서 리비전")).isEmpty();
+        }
+    }
+
+    @Test
+    void warnsOnlyForDuplicateActiveProjectsWithSelectedIdAndExcludedCount() throws Exception {
+        var row=data("제목","본문");
+        for (long count : List.of(2L,3L)) {
+            var duplicate=new TopicExportData(row.teamId(),row.teamName(),row.project(),
+                row.candidates(),row.votes(),row.approvals(),count);
+            try(Workbook workbook=export(List.of(duplicate))) {
+                Sheet summary=workbook.getSheet("주제선정현황");
+                assertThat(value(summary,1,"내보내기 유의사항")).isEqualTo(
+                    "활성 프로젝트 " + count + "건 중 최소 ID 21만 내보냄. 나머지 " + (count-1)
+                        + "건의 주제 선정 및 승인 이력은 제외됨.");
+            }
         }
     }
 
@@ -104,7 +121,7 @@ class TopicExportSheetWriterTest {
             List.of(new TopicExportData.Candidate(11L,title,description,"00123","김학생",true,1,now,now)),
             List.of(new TopicExportData.Vote(31L,11L,title,"00123","김학생",now,now.plusDays(1))),
             List.of(new TopicExportData.Approval("00123","김학생",true,41L,now),
-                new TopicExportData.Approval("00234","이학생",false,null,null)));
+                new TopicExportData.Approval("00234","이학생",false,null,null)),1);
     }
     private Workbook export(List<TopicExportData> data) throws Exception {
         try(SXSSFWorkbook workbook=new SXSSFWorkbook(100);var output=new ByteArrayOutputStream()) {

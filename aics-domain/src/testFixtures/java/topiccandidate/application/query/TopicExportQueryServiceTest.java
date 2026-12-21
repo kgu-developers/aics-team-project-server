@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
@@ -55,6 +57,7 @@ class TopicExportQueryServiceTest {
 
         var row = service.getBySectionId(7L).get(0);
 
+        assertThat(row.activeProjectCount()).isEqualTo(1);
         assertThat(row.votes()).hasSize(3);
         assertThat(row.candidates()).extracting(c -> c.voteCount()).containsExactly(1L,2L);
         assertThat(row.candidates()).extracting(c -> c.selected()).containsExactly(true,false);
@@ -93,6 +96,7 @@ class TopicExportQueryServiceTest {
         assertThat(rows).extracting(r -> r.teamId()).containsExactly(1L,2L);
         assertThat(rows.get(0).project().candidateStatus()).isEqualTo("후보 연결 없음");
         assertThat(rows.get(1).project()).isNull();
+        assertThat(rows.get(1).activeProjectCount()).isZero();
         assertThat(rows.get(1).approvals()).hasSize(1);
         assertThat(rows.get(1).approvals().get(0).id()).isNull();
     }
@@ -100,10 +104,22 @@ class TopicExportQueryServiceTest {
     @Test
     void duplicateActiveProjectsUseOldestInsteadOfFailing() {
         given(teams.findAllBySectionId(7L)).willReturn(List.of(team(1L)));
-        Project newer = Project.builder().id(30L).teamId(1L).title("나중 프로젝트").proposalRevision(1).build();
-        given(projects.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(newer,project(null)));
-
-        assertThat(service.getBySectionId(7L).get(0).project().id()).isEqualTo(21L);
+        Project newer = Project.builder().id(30L).teamId(1L).title("나중 프로젝트").topicCandidateId(12L).approvalStatus(kgu.developers.domain.project.domain.ApprovalStatus.APPROVED).proposalRevision(1).build();
+        Project oldest = project(11L);
+        given(candidates.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(candidate(11L,1L),candidate(12L,1L)));
+        given(members.findAllByTeamIdIn(List.of(1L))).willReturn(List.of(member("001")));
+        given(approvals.findAllByProjectIdIn(List.of(21L))).willReturn(List.of(approval(1L,"001",3)));
+        for (List<Project> order : List.of(List.of(newer,oldest),List.of(oldest,newer))) {
+            given(projects.findAllByTeamIdIn(List.of(1L))).willReturn(order);
+            var row = service.getBySectionId(7L).get(0);
+            assertThat(row.project().id()).isEqualTo(21L);
+            assertThat(row.project().title()).isEqualTo(oldest.getTitle());
+            assertThat(row.project().status()).isEqualTo(oldest.getApprovalStatus());
+            assertThat(row.activeProjectCount()).isEqualTo(2);
+            assertThat(row.candidates()).extracting(c -> c.selected()).containsExactly(true,false);
+            assertThat(row.approvals().get(0).id()).isEqualTo(1L);
+        }
+        verify(approvals,times(2)).findAllByProjectIdIn(List.of(21L));
     }
 
     @Test

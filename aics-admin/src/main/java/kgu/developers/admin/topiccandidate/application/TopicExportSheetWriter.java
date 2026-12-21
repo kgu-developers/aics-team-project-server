@@ -16,7 +16,7 @@ public final class TopicExportSheetWriter {
         textStyle.setQuotePrefixed(true);
         Sheet summary = sheet(workbook, "주제선정현황", "팀 ID", "분할번호", "팀명", "활성 팀원 수", "유효 후보 수", "유효 득표 수",
             "프로젝트 ID", "현재 제목", "연결 후보 ID", "후보 연결 상태", "저장된 승인 상태", "제안서 리비전",
-            "동의 인원", "동의 대상 인원", "제안 완료 여부", "제안 완료 시각");
+            "동의 인원", "동의 대상 인원", "제안 완료 여부", "제안 완료 시각", "내보내기 유의사항");
         Sheet candidates = sheet(workbook, "주제후보", "팀 ID", "후보 ID", "분할번호", "제목", "설명", "제안자 학번", "제안자 이름",
             "현재 프로젝트 연결 여부", "유효 득표 수", "생성 시각", "수정 시각");
         Sheet votes = sheet(workbook, "주제투표", "팀 ID", "투표 ID", "분할번호", "후보 ID", "후보 제목", "투표자 학번", "투표자 이름",
@@ -34,7 +34,10 @@ public final class TopicExportSheetWriter {
                 project == null || project.status() == null ? "" : project.status().getDescription(),
                 project == null ? "" : text(project.revision()), text(agreed), project == null ? "0" : text(team.approvals().size()),
                 project == null ? "프로젝트 없음" : project.completedAt() == null ? "미완료" : "완료",
-                project == null ? "" : text(project.completedAt()));
+                project == null ? "" : text(project.completedAt()), team.activeProjectCount() > 1
+                    ? "활성 프로젝트 " + team.activeProjectCount() + "건 중 최소 ID " + projectId
+                        + "만 내보냄. 나머지 " + (team.activeProjectCount() - 1) + "건의 주제 선정 및 승인 이력은 제외됨."
+                    : "");
             for (var candidate : team.candidates()) {
                 ExportRows.write(candidates, textStyle, new String[]{teamId, text(candidate.id())}, candidate.title(), candidate.description(),
                     candidate.proposerId(), candidate.proposerName(), candidate.selected() ? "연결됨" : "연결 안 됨",

@@ -55,7 +55,9 @@ public class TopicExportQueryService {
     private List<TopicExportData> loadBatch(List<Team> teams) {
         List<Long> teamIds = teams.stream().map(Team::getId).toList();
         // 팀당 활성 프로젝트가 중복돼도 내보내기 전체를 실패시키지 않고 가장 먼저 생성된 프로젝트를 쓴다.
-        Map<Long, Project> projects = projectRepository.findAllByTeamIdIn(teamIds).stream()
+        List<Project> activeProjects = projectRepository.findAllByTeamIdIn(teamIds);
+        Map<Long, Long> projectCounts = activeProjects.stream().collect(groupingBy(Project::getTeamId, counting()));
+        Map<Long, Project> projects = activeProjects.stream()
             .collect(toMap(Project::getTeamId, Function.identity(), BinaryOperator.minBy(Comparator.comparing(Project::getId))));
         List<TeamMember> members = memberRepository.findAllByTeamIdIn(teamIds);
         List<TopicCandidate> candidates = candidateRepository.findAllByTeamIdIn(teamIds).stream()
@@ -76,7 +78,7 @@ public class TopicExportQueryService {
             Project project = projects.get(team.getId());
             List<ProjectApproval> approvals = project == null ? List.of()
                 : approvalsByProject.getOrDefault(project.getId(), List.of());
-            return snapshot(team, project, candidatesByTeam.getOrDefault(team.getId(), List.of()),
+            return snapshot(team, project, projectCounts.getOrDefault(team.getId(), 0L), candidatesByTeam.getOrDefault(team.getId(), List.of()),
                 votesByTeam.getOrDefault(team.getId(), List.of()), membersByTeam.getOrDefault(team.getId(), List.of()),
                 approvals, candidatesById, voteCounts, names);
         }).toList();
@@ -107,7 +109,7 @@ public class TopicExportQueryService {
         return names;
     }
 
-    private TopicExportData snapshot(Team team, Project project, List<TopicCandidate> candidates, List<TopicVote> votes,
+    private TopicExportData snapshot(Team team, Project project, long activeProjectCount, List<TopicCandidate> candidates, List<TopicVote> votes,
             List<TeamMember> members, List<ProjectApproval> approvals, Map<Long, TopicCandidate> candidatesById,
             Map<Long, Long> voteCounts, Map<String, String> names) {
         TopicExportData.Project exportedProject = null;
@@ -144,7 +146,7 @@ public class TopicExportQueryService {
                 names.get(vote.getVoterUserId()), vote.getCreatedAt(), vote.getUpdatedAt()))
             .toList();
         return new TopicExportData(team.getId(), team.getName(), exportedProject, exportedCandidates, exportedVotes,
-            exportedApprovals);
+            exportedApprovals, activeProjectCount);
     }
 
     private static <T, R> List<R> inBatches(List<T> items, Function<List<T>, List<R>> query) {
