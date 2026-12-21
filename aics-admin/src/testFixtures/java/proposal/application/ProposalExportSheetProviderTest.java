@@ -25,6 +25,8 @@ import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.user.domain.UserRepository;
+import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import kgu.developers.domain.section.domain.Section;
 import kgu.developers.domain.section.domain.SectionDetail;
@@ -33,6 +35,8 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -52,6 +56,9 @@ class ProposalExportSheetProviderTest {
 
     @BeforeEach
     void setUp() {
+        var roleResolver = new UserQueryService(mock(UserRepository.class), mock(EnrollmentRepository.class));
+        given(users.getUserRole(org.mockito.ArgumentMatchers.any(User.class)))
+                .willAnswer(call -> roleResolver.getUserRole(call.getArgument(0)));
         given(users.getUserByStudentNumber("professor")).willReturn(
                 User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(List.of(
@@ -73,8 +80,10 @@ class ProposalExportSheetProviderTest {
         verifyNoMoreInteractions(query);
     }
 
-    @Test
-    void selectedProposalExportsActualSheetsInCommonArchiveWithoutPdf() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
+    void selectedProposalExportsActualSheetsInCommonArchiveWithoutPdf(UserGlobalRole role) throws Exception {
+        given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
         try (ZipInputStream zip = archive(List.of("proposal"))) {
             assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
             assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).contains("proposal");
