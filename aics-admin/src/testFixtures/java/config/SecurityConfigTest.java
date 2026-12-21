@@ -23,6 +23,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -38,6 +40,11 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.Cookie;
 import kgu.developers.admin.config.SecurityConfig;
 import kgu.developers.admin.export.application.SectionExportFacade;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.User;
+import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.user.domain.UserRepository;
+import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.admin.export.presentation.SectionExportAdminControllerImpl;
 import kgu.developers.admin.team.application.TeamAdminFacade;
 import kgu.developers.admin.team.presentation.TeamAdminControllerImpl;
@@ -100,13 +107,17 @@ class SecurityConfigTest {
     verifyNoInteractions(sectionExportFacade);
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
   @DisplayName("관리자 통합 내보내기는 비동기 응답까지 인증을 유지한다")
-  void exportAllowsAdminAsyncResponse() throws Exception {
+  void exportAllowsAdminAsyncResponse(UserGlobalRole globalRole) throws Exception {
+    var users = new UserQueryService(org.mockito.Mockito.mock(UserRepository.class),
+        org.mockito.Mockito.mock(EnrollmentRepository.class));
+    var loginRole = users.getUserRole(User.builder().globalRole(globalRole).build());
     given(sectionExportFacade.download(2026, kgu.developers.domain.course.domain.SemesterType.FALL, null, null, STUDENT_NUMBER))
         .willReturn(output -> output.write(new byte[] {1, 2, 3}));
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
-        .cookie(accessTokenCookie("ADMIN"))).andReturn();
+        .cookie(accessTokenCookie(loginRole.name()))).andReturn();
     mockMvc.perform(asyncDispatch(pending))
         .andExpect(status().isOk())
         .andExpect(content().bytes(new byte[] {1, 2, 3}));
