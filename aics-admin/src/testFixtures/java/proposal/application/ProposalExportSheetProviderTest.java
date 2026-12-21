@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.ByteArrayInputStream;
@@ -28,6 +30,7 @@ import kgu.developers.domain.section.domain.Section;
 import kgu.developers.domain.section.domain.SectionDetail;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.AccessDeniedException;
@@ -43,7 +46,7 @@ class ProposalExportSheetProviderTest {
     private final ProposalExportSheetProvider provider = new ProposalExportSheetProvider(query);
     private final ExportSheetProvider other = new ExportSheetProvider() {
         public String key() { return "other"; }
-        public void write(Workbook workbook, Long sectionId) { workbook.createSheet("다른 항목"); }
+        public PreparedSheet prepareSheet(Long sectionId) { return workbook -> workbook.createSheet("다른 항목"); }
     };
     private final SectionExportFacade facade = new SectionExportFacade(sections, List.of(provider, other), Clock.systemUTC(), transactions, users, revocations);
 
@@ -55,6 +58,19 @@ class ProposalExportSheetProviderTest {
             new SectionDetail(Section.builder().id(7L).code("SEC-07").classTime("월 1-3").build(), null, null)));
         given(query.getBySectionId(7L)).willReturn(List.of(
             new ProposalExportData(7L, 42L, "미작성 팀", null, null, null, List.of(), List.of(), Map.of(), 0)));
+    }
+
+    @Test
+    void preparedSheetWritesCapturedDataWithoutAnotherQuery() throws Exception {
+        var sheet = provider.prepareSheet(7L);
+        given(query.getBySectionId(7L)).willThrow(new IllegalStateException("작성 중 조회 금지"));
+        try (var workbook = new SXSSFWorkbook(100)) {
+            sheet.writeTo(workbook);
+            assertThat(workbook.getNumberOfSheets()).isEqualTo(7);
+            assertThat(workbook.getSheet("제안서목록").getLastRowNum()).isEqualTo(1);
+        }
+        verify(query).getBySectionId(7L);
+        verifyNoMoreInteractions(query);
     }
 
     @Test
