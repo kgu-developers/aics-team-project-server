@@ -52,11 +52,15 @@ class TeamExportQueryServiceTest {
         assertThat(roster.get(0).userStatus()).isEqualTo("활성");
         assertThat(roster.get(1).userStatus()).isEqualTo("탈퇴");
         assertThat(roster.get(1).name()).isEqualTo("탈퇴회원");
+        assertThat(roster.get(1).email()).isEqualTo("b@test.invalid");
         assertThat(roster.get(1).phone()).isEqualTo("+821011112222");
         assertThat(roster.get(1).enrollmentRole()).isEqualTo("ASSISTANT");
         assertThat(roster.get(1).enrollmentStatus()).isEqualTo("WITHDRAWN");
         assertThat(roster.get(2).userStatus()).isEqualTo("회원 정보 없음");
         assertThat(roster.get(2).name()).isEmpty();
+        assertThat(roster.get(2).major()).isEmpty();
+        assertThat(roster.get(2).email()).isEmpty();
+        assertThat(roster.get(2).phone()).isEmpty();
         assertThat(roster.get(3).grade()).isEmpty();
         assertThat(roster.get(3).enrollmentRole()).isEqualTo("수강 정보 없음");
         assertThat(roster.get(3).enrollmentStatus()).isEqualTo("수강 정보 없음");
