@@ -31,7 +31,7 @@ import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.SectionDetail;
 import kgu.developers.domain.user.application.query.UserQueryService;
-import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.auth.domain.LoginRole;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 
 @Component
@@ -162,7 +162,8 @@ public class SectionExportFacade {
                 throw new AccessDeniedException("인증 정보가 무효화되었습니다.");
             }
             return providerTransaction.execute(status -> {
-                if (userQueryService.getUserByStudentNumber(professorId).getGlobalRole() != UserGlobalRole.ADMIN) {
+                var user = userQueryService.getUserByStudentNumber(professorId);
+                if (userQueryService.getUserRole(user) != LoginRole.ADMIN) {
                     throw new AccessDeniedException("관리자 권한이 필요합니다.");
                 }
                 boolean owned = sectionQueryService.getSectionsByProfessorId(professorId, null, year, semester)

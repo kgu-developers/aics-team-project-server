@@ -15,6 +15,8 @@ import java.time.Clock;
 import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.user.domain.UserRepository;
+import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,6 +39,8 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -53,6 +57,8 @@ class StudentExportSheetProviderTest {
 
     @BeforeEach
     void setUp() {
+        var roleResolver = new UserQueryService(mock(UserRepository.class), mock(EnrollmentRepository.class));
+        given(users.getUserRole(admin)).willAnswer(call -> roleResolver.getUserRole(admin));
         given(users.getUserByStudentNumber("professor")).willReturn(admin);
         given(admin.getGlobalRole()).willReturn(UserGlobalRole.ADMIN);
         var section = Section.builder().id(7L).code("01").classTime("금").build();
@@ -84,8 +90,10 @@ class StudentExportSheetProviderTest {
         verifyNoInteractions(query);
     }
 
-    @Test
-    void studentsSelectionDownloadsRosterSheet() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
+    void studentsSelectionDownloadsRosterSheet(UserGlobalRole role) throws Exception {
+        given(admin.getGlobalRole()).willReturn(role);
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade)).build();
         MvcResult pending = mvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL&include=students")
                 .principal(new UsernamePasswordAuthenticationToken("professor", null)))
