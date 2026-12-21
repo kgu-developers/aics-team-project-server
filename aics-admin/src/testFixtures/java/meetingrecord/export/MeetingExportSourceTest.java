@@ -122,6 +122,21 @@ class MeetingExportSourceTest {
     }
 
     @Test
+    @DisplayName("제목 60자 경계에 이모지가 걸려도 반쪽을 남기지 않아 ZIP 항목으로 만들 수 있다")
+    void documents_ShorteningDoesNotSplitSurrogatePair() throws Exception {
+        String title = "가".repeat(59) + "😀" + "나".repeat(10);
+
+        List<ExportDocument> files = source.documents(dataOf(record("1팀", title, AT, "본문")));
+
+        assertThat(files.get(0).path()).isEqualTo("1팀/회의록/2026-11-10_1405_" + "가".repeat(59) + ".pdf");
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
+                new java.io.ByteArrayOutputStream())) {
+            zip.putNextEntry(new java.util.zip.ZipEntry(files.get(0).path()));
+            zip.closeEntry();
+        }
+    }
+
+    @Test
     @DisplayName("정리한 이름이 같아지는 팀은 폴더를 나눠 회의록이 섞이지 않는다")
     void documents_SeparatesTeamFoldersById() {
         MeetingExportData data = dataOf(

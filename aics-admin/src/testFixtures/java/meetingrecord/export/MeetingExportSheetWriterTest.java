@@ -121,6 +121,25 @@ class MeetingExportSheetWriterTest {
     }
 
     @Test
+    @DisplayName("잘리는 경계에 이모지가 걸려도 반쪽만 남기지 않고 한 칸 앞에서 끊는다")
+    void write_TruncationDoesNotSplitSurrogatePair() throws Exception {
+        String suffix = "…(잘림, 전체는 PDF 파일 참고)";
+        int end = 32_767 - suffix.length();
+        // 자르는 위치 바로 앞에 이모지의 앞 절반이 오도록 만든다.
+        String content = "가".repeat(end - 1) + "😀" + "나".repeat(100);
+        MeetingExportData.RecordRow record = new MeetingExportData.RecordRow(
+                7L, 1L, "1팀", "긴 회의", MeetingPhase.PROPOSAL, AT, null, KIM, List.of(), List.of(),
+                0, content, AT, AT);
+
+        try (Workbook workbook = write(new MeetingExportData(List.of(record), List.of(), List.of()))) {
+            String cell = workbook.getSheet("회의록").getRow(1).getCell(10).getStringCellValue();
+
+            assertThat(cell).isEqualTo("가".repeat(end - 1) + suffix);
+            assertThat(cell.chars().noneMatch(c -> Character.isSurrogate((char) c))).isTrue();
+        }
+    }
+
+    @Test
     @DisplayName("내보낼 값이 없어도 헤더만 있는 시트 세 개가 만들어진다")
     void write_EmptyDataKeepsHeaders() throws Exception {
         try (Workbook workbook = write(MeetingExportData.EMPTY)) {

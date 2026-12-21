@@ -162,6 +162,11 @@ public final class MeetingExportSheetWriter {
         if (value.length() <= MAX_CELL_LENGTH) {
             return value;
         }
-        return value.substring(0, MAX_CELL_LENGTH - TRUNCATED_SUFFIX.length()) + TRUNCATED_SUFFIX;
+        int end = MAX_CELL_LENGTH - TRUNCATED_SUFFIX.length();
+        // 이모지처럼 두 글자가 한 쌍인 문자가 경계에 걸리면 반쪽만 남아 엑셀에서 깨지므로 한 칸 앞에서 끊는다.
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end) + TRUNCATED_SUFFIX;
     }
 }
