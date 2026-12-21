@@ -21,11 +21,13 @@ import kgu.developers.domain.team.application.query.TeamExportQueryService;
 import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.user.domain.UserRepository;
+import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -38,8 +40,8 @@ class TeamExportSheetProviderTest {
     private final TeamExportSheetProvider provider=new TeamExportSheetProvider(query);
 
     @ParameterizedTest
-    @ValueSource(strings={"unset","future","expired"})
-    void asyncHttpExportsContactsRegardlessOfVisibilityPeriod(String period) throws Exception {
+    @CsvSource({"ADMIN,unset","ADMIN,future","ADMIN,expired","SUPER_ADMIN,unset"})
+    void asyncHttpExportsContactsRegardlessOfVisibilityPeriod(UserGlobalRole role,String period) throws Exception {
         var section=Section.builder().id(7L).code("01").build();
         if(period.equals("future")) section=Section.builder().id(7L).code("01").contactVisibleFrom(LocalDateTime.now().plusDays(1)).build();
         if(period.equals("expired")) section=Section.builder().id(7L).code("01").contactVisibleFrom(LocalDateTime.now().minusDays(2)).contactVisibleUntil(LocalDateTime.now().minusDays(1)).build();
@@ -47,7 +49,7 @@ class TeamExportSheetProviderTest {
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(detail));
         given(query.getBySectionId(7L)).willReturn(List.of(TeamExportSheetWriterTest.team(1,"규칙","금",
             List.of(TeamExportSheetWriterTest.member(1,true,"01012345678")))));
-        var facade=facade(List.of(provider));
+        var facade=facade(List.of(provider),role);
         var mvc=MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade)).build();
         for(String include : new String[]{"team",""}) {
             var pending=mvc.perform(get("/api/v1/admin/exports").param("year","2026").param("semester","FALL")
@@ -81,7 +83,7 @@ class TeamExportSheetProviderTest {
             public String key() { return "other"; }
             public void write(org.apache.poi.ss.usermodel.Workbook book,Long id) { book.createSheet("다른항목"); }
         };
-        facade(List.of(provider,other)).download(2026,SemesterType.FALL,null,List.of("other"),"professor",TOKEN_ISSUED_AT)
+        facade(List.of(provider,other),UserGlobalRole.ADMIN).download(2026,SemesterType.FALL,null,List.of("other"),"professor",TOKEN_ISSUED_AT)
             .writeTo(new ByteArrayOutputStream());
         verifyNoInteractions(query);
     }
@@ -89,7 +91,7 @@ class TeamExportSheetProviderTest {
     @Test
     void reassignmentBeforeProviderPreventsContactQueryAndZipCompletion() throws Exception {
         owned();
-        var stream=facade(List.of(provider)).download(2026,SemesterType.FALL,null,List.of("team"),"professor",TOKEN_ISSUED_AT);
+        var stream=facade(List.of(provider),UserGlobalRole.ADMIN).download(2026,SemesterType.FALL,null,List.of("team"),"professor",TOKEN_ISSUED_AT);
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of());
         var bytes=new ByteArrayOutputStream();
         assertThatThrownBy(() -> stream.writeTo(bytes)).isInstanceOf(AccessDeniedException.class);
@@ -107,10 +109,12 @@ class TeamExportSheetProviderTest {
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("01").build(),Course.builder().name("과목").build(),null)));
     }
-    private SectionExportFacade facade(List<ExportSheetProvider> providers) {
+    private SectionExportFacade facade(List<ExportSheetProvider> providers,UserGlobalRole role) {
         var users=mock(UserQueryService.class);
+        var roleResolver=new UserQueryService(mock(UserRepository.class),mock(EnrollmentRepository.class));
+        given(users.getUserRole(any(User.class))).willAnswer(call -> roleResolver.getUserRole(call.getArgument(0)));
         given(users.getUserByStudentNumber("professor")).willReturn(
-            User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
+            User.builder().studentNumber("professor").globalRole(role).build());
         return new SectionExportFacade(sections,providers,Clock.systemUTC(),mock(PlatformTransactionManager.class),
             users,mock(TokenRevocationStore.class));
     }
