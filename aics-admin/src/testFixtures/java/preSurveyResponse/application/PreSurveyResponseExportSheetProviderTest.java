@@ -29,13 +29,19 @@ class PreSurveyResponseExportSheetProviderTest {
     .submittedAt(LocalDateTime.of(2026,1,1,12,0)).build();
   given(query.getSectionResponseRows(7L)).willReturn(List.of(
     new PreSurveyResponseRow("001","학생",response,"친구",true),new PreSurveyResponseRow("003","미응답",null)));
-  var workbook=new XSSFWorkbook();new PreSurveyResponseExportSheetProvider(query).write(workbook,7L);
+  var prepared = new PreSurveyResponseExportSheetProvider(query).prepareSheet(7L);
+  verify(query).getSectionResponseRows(7L);
+  clearInvocations(query);
+  var workbook = new XSSFWorkbook();
+  prepared.writeTo(workbook);
+  verifyNoInteractions(query);
   var sheet=workbook.getSheet("사전조사 응답");
   assertThat(sheet.getRow(0).getCell(1).getStringCellValue()).isEqualTo("분할번호");
   assertThat(sheet.getRow(1).getCell(2).getStringCellValue()).isEqualTo("학생");
   assertThat(sheet.getRow(1).getCell(3).getStringCellValue()).contains("서로 지목");
   assertThat(sheet.getRow(1).getCell(4).getStringCellValue()).isEqualTo("BACKEND, AI");
   assertThat(sheet.getRow(3).getCell(2).getStringCellValue()).isEqualTo("미응답");
+  assertThat(sheet.getRow(3).getCell(7).getStringCellValue()).isEqualTo("미제출");
   String joined=sheet.getRow(1).getCell(5).getStringCellValue()+sheet.getRow(2).getCell(5).getStringCellValue();
   assertThat(joined).isEqualTo(opinion);
   assertThat(sheet.getRow(1).getCell(6).getCellStyle().getQuotePrefixed()).isTrue();

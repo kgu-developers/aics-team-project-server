@@ -9,8 +9,14 @@ public interface ExportSheetProvider {
 
     String key();  // include= 에 쓰는 이름 (예: "meeting")
 
-    // 조회 서비스는 공통 읽기 트랜잭션에 참여하고, 외부 파일 수신은 prepareFiles의 반환 작업에서 수행한다.
-    void write(Workbook workbook, Long sectionId);
+    // 담당권 확인과 같은 트랜잭션에서 데이터를 확정한다. 반환 작업에서는 DB를 조회하지 않는다.
+    PreparedSheet prepareSheet(Long sectionId);
+
+    @FunctionalInterface
+    interface PreparedSheet {
+        // 트랜잭션과 공통 조회 락 밖에서 행을 작성하며 Workbook 자체는 닫지 않는다.
+        void writeTo(Workbook workbook);
+    }
 
     // 담당권 확인과 같은 트랜잭션에서 DTO·파일 메타데이터를 확정한다. 반환 작업에서는 DB를 조회하지 않는다.
     default PreparedFiles prepareFiles(Long sectionId) {

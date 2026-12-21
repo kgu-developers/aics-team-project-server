@@ -80,7 +80,8 @@ class SectionExportTest {
         CountDownLatch release = new CountDownLatch(1);
         ExportSheetProvider blocking = new TestProvider("blocking") {
             @Override
-            public void write(Workbook workbook, Long sectionId) {
+            public PreparedSheet prepareSheet(Long sectionId) {
+                assertReadTransaction();
                 querying.countDown();
                 try {
                     if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
@@ -118,6 +119,37 @@ class SectionExportTest {
             release.countDown();
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void sheetWritingDoesNotBlockOtherExportQueriesAndReleasesLimitOnFailure() throws Exception {
+        TestProvider writing = new TestProvider("writing") {
+            @Override
+            public void write(Workbook workbook, Long sectionId) {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                var executor = Executors.newSingleThreadExecutor();
+                try {
+                    var next = executor.submit(() -> facade.download(2026, SemesterType.FALL, null, null, "professor"));
+                    try {
+                        assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+                    } catch (Exception e) {
+                        next.cancel(true);
+                        throw new AssertionError(e);
+                    }
+                } finally {
+                    executor.shutdownNow();
+                }
+                super.write(workbook, sectionId);
+                throw new IllegalStateException("sheet writing failure");
+            }
+        };
+        facade = new SectionExportFacade(sections, List.of(writing), Clock.systemUTC(), transactions);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, null, "professor").writeTo(output))
+                .isInstanceOf(IllegalStateException.class).hasMessage("sheet writing failure");
+        assertClosed(writing);
+        assertIncomplete(output);
+        assertThat(facade.download(2026, SemesterType.FALL, null, null, "professor")).isNotNull();
     }
 
     @Test
@@ -192,8 +224,7 @@ class SectionExportTest {
 
     @Test
     void closesWorkbookWhenProviderFails() {
-        ExportSheetProvider failure = new ExportSheetProvider() {
-            public String key() { return "failure"; }
+        ExportSheetProvider failure = new TestProvider("failure") {
             public void write(Workbook workbook, Long sectionId) {
                 meeting.write(workbook, sectionId);
                 throw new IllegalStateException("provider failure");
@@ -385,9 +416,13 @@ class SectionExportTest {
             return List.of(section(1L));
         });
         TestProvider checking = new TestProvider("checking") {
-            public void write(Workbook workbook, Long sectionId) {
+            public PreparedSheet prepareSheet(Long sectionId) {
                 assertReadTransaction();
                 assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+                return super.prepareSheet(sectionId);
+            }
+            public void write(Workbook workbook, Long sectionId) {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                 super.write(workbook, sectionId);
             }
             public PreparedFiles prepareFiles(Long sectionId) {
@@ -480,6 +515,9 @@ class SectionExportTest {
 
         TestProvider(String key) { this.key = key; }
         public String key() { return key; }
+        public PreparedSheet prepareSheet(Long sectionId) {
+            return workbook -> write(workbook, sectionId);
+        }
         public void write(Workbook workbook, Long sectionId) {
             this.workbook = workbook;
             Sheet sheet = workbook.createSheet(key);

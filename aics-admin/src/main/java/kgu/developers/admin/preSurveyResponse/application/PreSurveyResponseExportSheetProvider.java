@@ -1,6 +1,5 @@
 package kgu.developers.admin.preSurveyResponse.application;
 
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.stereotype.Component;
 
 import kgu.developers.admin.export.application.ExportSheetProvider;
@@ -19,7 +18,8 @@ public class PreSurveyResponseExportSheetProvider implements ExportSheetProvider
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
-        PreSurveyResponseExcelWriter.write(workbook, preSurveyResponseQueryService.getSectionResponseRows(sectionId));
+    public PreparedSheet prepareSheet(Long sectionId) {
+        var rows = preSurveyResponseQueryService.getSectionResponseRows(sectionId);
+        return workbook -> PreSurveyResponseExcelWriter.write(workbook, rows);
     }
 }

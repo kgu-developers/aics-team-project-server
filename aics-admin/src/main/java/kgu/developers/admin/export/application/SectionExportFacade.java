@@ -37,7 +37,7 @@ public class SectionExportFacade {
     private final SectionQueryService sectionQueryService;
     private final Clock serviceClock;
     private final TransactionTemplate providerTransaction;
-    // 공유 DB 풀을 보호하되 파일 전송 중에는 다른 내보내기의 조회를 허용한다.
+    // 공유 DB 풀을 보호하되 엑셀 작성·파일 전송 중에는 다른 내보내기의 조회를 허용한다.
     private final ReentrantLock queryLock = new ReentrantLock(true);
     private final Map<String, ExportSheetProvider> providers = new TreeMap<>();
 
@@ -124,10 +124,10 @@ public class SectionExportFacade {
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
                     workbook.setCompressTempFiles(true);
                     for (ExportSheetProvider provider : selected) {
-                        withCurrentAccess(detail.section().getId(), professorId, year, semester, () -> {
-                            provider.write(workbook, detail.section().getId());
-                            return null;
-                        });
+                        ExportSheetProvider.PreparedSheet sheet = withCurrentAccess(
+                                detail.section().getId(), professorId, year, semester,
+                                () -> provider.prepareSheet(detail.section().getId()));
+                        sheet.writeTo(workbook);
                     }
                     zip.putNextEntry(new ZipEntry(folder + folderName(detail) + "_학기결과.xlsx"));
                     workbook.write(zip);
