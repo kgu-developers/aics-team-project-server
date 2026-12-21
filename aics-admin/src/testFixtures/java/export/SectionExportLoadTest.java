@@ -22,6 +22,7 @@ import java.util.zip.ZipInputStream;
 import kgu.developers.admin.export.application.SectionExportFacade;
 import kgu.developers.admin.proposal.application.ProposalExportSheetProvider;
 import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.auth.domain.LoginRole;
 import kgu.developers.domain.project.application.query.ProposalExportData;
 import kgu.developers.domain.project.application.query.ProposalExportQueryService;
 import kgu.developers.domain.section.application.query.SectionQueryService;
@@ -51,6 +52,7 @@ class SectionExportLoadTest {
                 .willReturn(List.of(new SectionDetail(Section.builder().id(1L).build(), null, null)));
         given(users.getUserByStudentNumber("professor"))
                 .willReturn(User.builder().globalRole(UserGlobalRole.ADMIN).build());
+        given(users.getUserRole(org.mockito.ArgumentMatchers.any(User.class))).willReturn(LoginRole.ADMIN);
         var data = LongStream.rangeClosed(1, 100).mapToObj(id -> new ProposalExportData(
                 1L, id, "팀 " + id, "규칙".repeat(100), "매주 월요일", null,
                 List.of(new ProposalExportData.Member("20260001", "학생", true, "개발", null)),
