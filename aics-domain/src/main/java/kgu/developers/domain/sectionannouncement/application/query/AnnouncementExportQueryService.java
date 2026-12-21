@@ -28,9 +28,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AnnouncementExportQueryService {
-    // 저장소에는 "이 시각까지 게시된 공지" 조회만 있어, 예약 공지까지 받으려고 충분히 먼 미래를 넘긴다.
-    private static final LocalDateTime INCLUDE_SCHEDULED = LocalDateTime.of(9999, 12, 31, 0, 0);
-
     private final SectionAnnouncementRepository announcementRepository;
     private final SectionAnnouncementAttachmentRepository attachmentRepository;
     private final FileObjectRepository fileObjectRepository;
@@ -38,7 +35,7 @@ public class AnnouncementExportQueryService {
     // now는 "게시 예정" 여부를 가르는 기준 시각이다. 호출하는 쪽이 서비스 시계로 넘긴다.
     public AnnouncementExportData getAnnouncementExport(Long sectionId, LocalDateTime now) {
         List<SectionAnnouncement> announcements = announcementRepository
-                .findAllPublishedBySectionId(sectionId, INCLUDE_SCHEDULED)
+                .findAllBySectionId(sectionId)
                 .stream()
                 .sorted(Comparator.comparing(SectionAnnouncement::getPublishedAt)
                         .thenComparing(SectionAnnouncement::getId))

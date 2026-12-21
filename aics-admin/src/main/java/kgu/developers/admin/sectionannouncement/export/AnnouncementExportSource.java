@@ -64,7 +64,12 @@ public class AnnouncementExportSource {
         String day = announcement.publishedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
         String title = announcement.title() == null ? "" : announcement.title().strip();
         if (title.length() > MAX_TITLE_LENGTH_IN_FOLDER_NAME) {
-            title = title.substring(0, MAX_TITLE_LENGTH_IN_FOLDER_NAME);
+            int end = MAX_TITLE_LENGTH_IN_FOLDER_NAME;
+            // 이모지처럼 두 글자가 한 쌍인 문자가 경계에 걸리면 반쪽이 ZIP 경로에 들어가 압축이 실패하므로 한 칸 앞에서 끊는다.
+            if (Character.isHighSurrogate(title.charAt(end - 1))) {
+                end--;
+            }
+            title = title.substring(0, end);
         }
         return day + "_" + title;
     }

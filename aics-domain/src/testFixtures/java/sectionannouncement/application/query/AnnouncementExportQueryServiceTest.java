@@ -48,6 +48,19 @@ class AnnouncementExportQueryServiceTest {
     }
 
     @Test
+    @DisplayName("아주 먼 미래로 예약된 공지도 빠뜨리지 않고 다른 분반 공지는 포함하지 않는다")
+    void getAnnouncementExport_IncludesFarFutureScheduledOfSectionOnly() {
+        announce(1L, "먼 미래 예약", LocalDateTime.of(9999, 12, 31, 12, 0));
+        announce(1L, "지난 공지", NOW.minusDays(1));
+        announce(2L, "다른 분반", NOW.minusDays(1));
+
+        List<AnnouncementRow> rows = queryService.getAnnouncementExport(1L, NOW).announcements();
+
+        assertThat(rows).extracting(AnnouncementRow::title, AnnouncementRow::scheduled)
+                .containsExactly(tuple("지난 공지", false), tuple("먼 미래 예약", true));
+    }
+
+    @Test
     @DisplayName("게시 시각 순으로 나오고, 아직 게시 전인 예약 공지도 '예정'으로 포함한다")
     void getAnnouncementExport_IncludesScheduledInPublishOrder() {
         announce(1L, "예약 공지", NOW.plusDays(3));

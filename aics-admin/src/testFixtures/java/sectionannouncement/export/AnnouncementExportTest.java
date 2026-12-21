@@ -127,6 +127,22 @@ class AnnouncementExportTest {
     }
 
     @Test
+    @DisplayName("제목 60자 경계에 이모지가 걸려도 반쪽을 남기지 않아 ZIP 항목으로 만들 수 있다")
+    void fileEntries_ShorteningDoesNotSplitSurrogatePair() throws Exception {
+        String title = "가".repeat(59) + "😀" + "나".repeat(10);
+        AnnouncementRow announcement = row(title, "본문", AT, false, new AttachmentRow("a.pdf", "key-a", 10L));
+
+        List<ExportFileEntry> entries = source.fileEntries(data(announcement));
+
+        assertThat(entries.get(0).path()).isEqualTo("공지/2026-11-10_" + "가".repeat(59) + "/a.pdf");
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
+                new java.io.ByteArrayOutputStream())) {
+            zip.putNextEntry(new java.util.zip.ZipEntry(entries.get(0).path()));
+            zip.closeEntry();
+        }
+    }
+
+    @Test
     @DisplayName("제목·파일명에 경로 이동이 있어도 ZIP 밖으로 나가지 않고, 긴 제목은 60자만 쓴다")
     void fileEntries_NeverEscapesZipRoot() {
         List<ExportFileEntry> entries = source.fileEntries(data(
