@@ -21,6 +21,8 @@ import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.user.domain.UserRepository;
+import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.Section;
@@ -31,6 +33,8 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -51,6 +55,9 @@ class TopicExportSheetProviderTest {
     private final SectionExportFacade facade=new SectionExportFacade(sections,List.of(topic,other),Clock.systemUTC(),transactions,users,revocations);
 
     @BeforeEach void setUp() {
+        var roleResolver=new UserQueryService(mock(UserRepository.class),mock(EnrollmentRepository.class));
+        given(users.getUserRole(org.mockito.ArgumentMatchers.any(User.class)))
+            .willAnswer(call -> roleResolver.getUserRole(call.getArgument(0)));
         given(users.getUserByStudentNumber("professor")).willReturn(
             User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(
@@ -58,7 +65,10 @@ class TopicExportSheetProviderTest {
         given(query.getBySectionId(7L)).willReturn(List.of(new TopicExportData(1L,"팀",null,List.of(),List.of(),List.of(),0)));
     }
 
-    @Test void selectedTopicAddsFourActualSheetsAndNoFiles() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value=UserGlobalRole.class,names={"ADMIN","SUPER_ADMIN"})
+    void selectedTopicAddsFourActualSheetsAndNoFiles(UserGlobalRole role) throws Exception {
+        given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
         try(var zip=archive(List.of("topic"))) {
             assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
             assertThat(zip.getNextEntry().getName()).endsWith("분반07_학기결과.xlsx");

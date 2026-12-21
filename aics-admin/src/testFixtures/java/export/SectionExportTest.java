@@ -34,6 +34,8 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.TransactionDefinition;
@@ -53,6 +55,8 @@ import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.domain.user.domain.UserRepository;
+import kgu.developers.domain.enrollment.domain.EnrollmentRepository;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 
 class SectionExportTest {
@@ -78,6 +82,9 @@ class SectionExportTest {
 
     @BeforeEach
     void setUp() {
+        var roleResolver = new UserQueryService(mock(UserRepository.class), mock(EnrollmentRepository.class));
+        given(users.getUserRole(org.mockito.ArgumentMatchers.any(User.class)))
+                .willAnswer(call -> roleResolver.getUserRole(call.getArgument(0)));
         given(users.getUserByStudentNumber("professor")).willReturn(
                 User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
         List<SectionDetail> owned = List.of(section(1L));
@@ -434,6 +441,21 @@ class SectionExportTest {
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
     }
 
+    @ParameterizedTest
+    @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
+    void adminRolesCanDownload(UserGlobalRole role) throws Exception {
+        given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
+        var output = new ByteArrayOutputStream();
+        facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT).writeTo(output);
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
+            zip.getNextEntry();
+            assertThat(zip.getNextEntry().getName()).endsWith("학기결과.xlsx");
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
+            }
+        }
+    }
+
     @Test
     void roleRevocationBeforeStreamingPreventsDataReadsEvenWhenSectionRemainsOwned() {
         var response = facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT);
@@ -446,10 +468,11 @@ class SectionExportTest {
         assertIncomplete(output);
     }
 
-    @Test
-    void roleRevocationBetweenProvidersPreventsNextRead() {
+    @ParameterizedTest
+    @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
+    void roleRevocationBetweenProvidersPreventsNextRead(UserGlobalRole role) {
         given(users.getUserByStudentNumber("professor")).willReturn(
-                User.builder().globalRole(UserGlobalRole.ADMIN).build(),
+                User.builder().globalRole(role).build(),
                 User.builder().globalRole(UserGlobalRole.USER).build());
         var output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, null,
