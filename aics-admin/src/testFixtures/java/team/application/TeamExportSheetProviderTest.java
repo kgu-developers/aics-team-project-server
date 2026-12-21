@@ -18,6 +18,10 @@ import kgu.developers.domain.course.domain.*;
 import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.*;
 import kgu.developers.domain.team.application.query.TeamExportQueryService;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.User;
+import kgu.developers.domain.user.domain.UserGlobalRole;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,6 +32,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class TeamExportSheetProviderTest {
+    private static final long TOKEN_ISSUED_AT = 1000L;
     private final TeamExportQueryService query=mock(TeamExportQueryService.class);
     private final SectionQueryService sections=mock(SectionQueryService.class);
     private final TeamExportSheetProvider provider=new TeamExportSheetProvider(query);
@@ -46,7 +51,7 @@ class TeamExportSheetProviderTest {
         var mvc=MockMvcBuilders.standaloneSetup(new SectionExportAdminControllerImpl(facade)).build();
         for(String include : new String[]{"team",""}) {
             var pending=mvc.perform(get("/api/v1/admin/exports").param("year","2026").param("semester","FALL")
-                .param("include",include).principal(new UsernamePasswordAuthenticationToken("professor",null,List.of())))
+                .param("include",include).principal(principal()))
                 .andExpect(request().asyncStarted()).andReturn();
             pending.getAsyncResult(10000);
             byte[] bytes=mvc.perform(asyncDispatch(pending)).andExpect(status().isOk())
@@ -76,7 +81,7 @@ class TeamExportSheetProviderTest {
             public String key() { return "other"; }
             public void write(org.apache.poi.ss.usermodel.Workbook book,Long id) { book.createSheet("다른항목"); }
         };
-        facade(List.of(provider,other)).download(2026,SemesterType.FALL,null,List.of("other"),"professor")
+        facade(List.of(provider,other)).download(2026,SemesterType.FALL,null,List.of("other"),"professor",TOKEN_ISSUED_AT)
             .writeTo(new ByteArrayOutputStream());
         verifyNoInteractions(query);
     }
@@ -84,7 +89,7 @@ class TeamExportSheetProviderTest {
     @Test
     void reassignmentBeforeProviderPreventsContactQueryAndZipCompletion() throws Exception {
         owned();
-        var stream=facade(List.of(provider)).download(2026,SemesterType.FALL,null,List.of("team"),"professor");
+        var stream=facade(List.of(provider)).download(2026,SemesterType.FALL,null,List.of("team"),"professor",TOKEN_ISSUED_AT);
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of());
         var bytes=new ByteArrayOutputStream();
         assertThatThrownBy(() -> stream.writeTo(bytes)).isInstanceOf(AccessDeniedException.class);
@@ -92,11 +97,21 @@ class TeamExportSheetProviderTest {
         assertThat(java.util.HexFormat.of().formatHex(bytes.toByteArray())).doesNotContain("504b0506");
     }
 
+    private UsernamePasswordAuthenticationToken principal() {
+        var authentication=new UsernamePasswordAuthenticationToken("professor",null,List.of());
+        authentication.setDetails(TOKEN_ISSUED_AT);
+        return authentication;
+    }
+
     private void owned() {
         given(sections.getSectionsByProfessorId("professor",null,2026,SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("01").build(),Course.builder().name("과목").build(),null)));
     }
     private SectionExportFacade facade(List<ExportSheetProvider> providers) {
-        return new SectionExportFacade(sections,providers,Clock.systemUTC(),mock(PlatformTransactionManager.class));
+        var users=mock(UserQueryService.class);
+        given(users.getUserByStudentNumber("professor")).willReturn(
+            User.builder().studentNumber("professor").globalRole(UserGlobalRole.ADMIN).build());
+        return new SectionExportFacade(sections,providers,Clock.systemUTC(),mock(PlatformTransactionManager.class),
+            users,mock(TokenRevocationStore.class));
     }
 }
