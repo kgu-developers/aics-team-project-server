@@ -153,6 +153,23 @@ class SubmissionExportSheetWriterTest {
     }
 
     @Test
+    @DisplayName("잘리는 경계에 이모지가 걸려도 반쪽만 남기지 않고 한 칸 앞에서 끊는다")
+    void write_TruncationDoesNotSplitSurrogatePair() throws Exception {
+        // 자르는 위치(32,762번째 글자) 바로 앞에 이모지의 앞 절반이 오도록 만든다.
+        String text = "가".repeat(32_761) + "😀" + "나".repeat(100);
+        SubmissionExportData.ArtifactRow artifact = new SubmissionExportData.ArtifactRow(
+                "1팀", "단계", 1, null, ArtifactType.TEXT, null, null, text);
+
+        try (Workbook workbook = write(new SubmissionExportData(
+                List.of(), List.of(), List.of(), List.of(artifact), List.of()))) {
+            String value = workbook.getSheet("제출 산출물").getRow(1).getCell(7).getStringCellValue();
+
+            assertThat(value).isEqualTo("가".repeat(32_761) + "…(잘림)");
+            assertThat(value.chars().noneMatch(c -> Character.isSurrogate((char) c))).isTrue();
+        }
+    }
+
+    @Test
     @DisplayName("내보낼 값이 없어도 헤더만 있는 시트 네 개가 만들어진다")
     void write_EmptyDataKeepsHeaders() throws Exception {
         try (Workbook workbook = write(SubmissionExportData.EMPTY)) {
