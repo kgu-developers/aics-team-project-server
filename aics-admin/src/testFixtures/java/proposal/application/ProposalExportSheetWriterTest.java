@@ -34,6 +34,7 @@ class ProposalExportSheetWriterTest {
             assertThat(value(summary, 1, "프로젝트 ID")).isEqualTo("11");
             assertThat(value(summary, 1, "제안 완료 여부")).isEqualTo("미완료");
             assertThat(value(summary, 1, "승인 상태")).isEqualTo("수정 요청");
+            assertThat(value(summary, 1, "내보내기 유의사항")).isEmpty();
             assertThat(value(workbook.getSheet("제안서데이터"), 1, "데이터명")).isEqualTo("주문");
             assertThat(value(workbook.getSheet("제안서화면"), 1, "이미지 상태")).isEqualTo("확인됨");
             assertThat(value(workbook.getSheet("제안서화면"), 1, "파일명")).isEqualTo("screen.png");
@@ -54,7 +55,7 @@ class ProposalExportSheetWriterTest {
             assertThat(workbook.getNumberOfSheets()).isEqualTo(7);
             for (Sheet sheet : workbook) assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(1);
         }
-        var unwritten = new ProposalExportData(7L, 1L, "팀", "규칙", "회의", null, List.of(), List.of(), Map.of());
+        var unwritten = new ProposalExportData(7L, 1L, "팀", "규칙", "회의", null, List.of(), List.of(), Map.of(), 0);
         try (Workbook workbook = export(List.of(unwritten))) {
             assertThat(value(workbook.getSheet("제안서목록"), 1, "작성 여부")).isEqualTo("미작성");
             assertThat(workbook.getSheet("제안서본문").getPhysicalNumberOfRows()).isEqualTo(3);
@@ -66,11 +67,12 @@ class ProposalExportSheetWriterTest {
         var unwritten = new ProposalExportData(7L, 1L, "미작성 팀", "=팀 규칙", "매주 월요일", null,
             List.of(new ProposalExportData.Member("00123", "김학생", true, "개발", null),
                 new ProposalExportData.Member("00456", "이학생", false, "기획", null)),
-            List.of(), Map.of());
+            List.of(), Map.of(), 0);
         try (Workbook workbook = export(List.of(unwritten))) {
             Sheet summary = workbook.getSheet("제안서목록");
             assertThat(value(summary, 1, "작성 여부")).isEqualTo("미작성");
             assertThat(value(summary, 1, "프로젝트 ID")).isEmpty();
+            assertThat(value(summary, 1, "내보내기 유의사항")).isEmpty();
             Sheet body = workbook.getSheet("제안서본문");
             assertThat(body.getPhysicalNumberOfRows()).isEqualTo(3);
             assertThat(value(body, 1, "팀 ID")).isEqualTo("1");
@@ -184,6 +186,19 @@ class ProposalExportSheetWriterTest {
         }
     }
 
+    @Test
+    void warnsAboutDuplicateProjectsAndExcludedProposalAndApprovalHistory() throws Exception {
+        var row = data("설명", "[]", "[]", "[]");
+        var duplicate = new ProposalExportData(row.sectionId(), row.teamId(), row.teamName(), row.kickoffRule(),
+            row.meetingSchedule(), row.proposal(), row.members(), row.sections(), row.images(), 3);
+        try (Workbook workbook = export(List.of(duplicate, row))) {
+            Sheet summary = workbook.getSheet("제안서목록");
+            assertThat(value(summary, 1, "내보내기 유의사항"))
+                .isEqualTo("활성 프로젝트 3건 중 최소 ID 11만 내보냄. 나머지 2건의 제안서 및 승인 이력은 제외됨.");
+            assertThat(value(summary, 2, "내보내기 유의사항")).isEmpty();
+        }
+    }
+
     private Workbook export(List<ProposalExportData> rows) throws Exception {
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(100); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             ProposalExportSheetWriter.write(workbook, rows);
@@ -199,7 +214,7 @@ class ProposalExportSheetWriterTest {
         return new ProposalExportData(7L, 1L, "팀", "팀 규칙", "정기 회의", proposal,
             List.of(new ProposalExportData.Member("00123", "김학생", true, "개발", LocalDateTime.of(2026, 12, 18, 15, 0))),
             List.of(new ProposalExportData.Section(ProposalSectionType.TOPIC, null, null, null, null)),
-            Map.of(5L, new ProposalExportData.Image("screen.png", "확인됨")));
+            Map.of(5L, new ProposalExportData.Image("screen.png", "확인됨")), 1);
     }
 
     private int column(Sheet sheet, String header) {

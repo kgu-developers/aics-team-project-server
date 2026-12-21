@@ -1,5 +1,6 @@
 package kgu.developers.domain.project.application.query;
 
+import static java.util.stream.Collectors.counting;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -62,7 +63,9 @@ public class ProposalExportQueryService {
 
     private List<ProposalExportData> loadBatch(List<Team> teams) {
         List<Long> teamIds = teams.stream().map(Team::getId).toList();
-        Map<Long, Project> projects = projectRepository.findAllByTeamIdIn(teamIds).stream()
+        List<Project> activeProjects = projectRepository.findAllByTeamIdIn(teamIds);
+        Map<Long, Long> projectCounts = activeProjects.stream().collect(groupingBy(Project::getTeamId, counting()));
+        Map<Long, Project> projects = activeProjects.stream()
             .collect(toMap(Project::getTeamId, project -> project,
                 BinaryOperator.minBy(Comparator.comparing(Project::getId))));
         List<Long> projectIds = projects.values().stream().map(Project::getId).sorted().toList();
@@ -91,11 +94,11 @@ public class ProposalExportQueryService {
         Map<Long, List<TeamMember>> membersByTeam = members.stream().collect(groupingBy(TeamMember::getTeamId));
         Map<Long, List<ProposalSection>> sectionsByProject = sections.stream().collect(groupingBy(ProposalSection::getProjectId));
         Map<Long, List<ProjectApproval>> approvalsByProject = approvals.stream().collect(groupingBy(ProjectApproval::getProjectId));
-        return teams.stream().map(team -> snapshot(team, projects.get(team.getId()),
+        return teams.stream().map(team -> snapshot(team, projects.get(team.getId()), projectCounts.getOrDefault(team.getId(), 0L),
             membersByTeam.getOrDefault(team.getId(), List.of()), sectionsByProject, approvalsByProject, users, files)).toList();
     }
 
-    private ProposalExportData snapshot(Team team, Project project, List<TeamMember> members,
+    private ProposalExportData snapshot(Team team, Project project, long activeProjectCount, List<TeamMember> members,
             Map<Long, List<ProposalSection>> sectionsByProject, Map<Long, List<ProjectApproval>> approvalsByProject,
             Map<String, User> users, Map<Long, FileObject> files) {
         Map<String, ProjectApproval> approvals = project == null ? Map.of() : approvalsByProject
@@ -109,7 +112,7 @@ public class ProposalExportQueryService {
                     ? approvals.get(member.getUserId()).getApprovedAt() : null)).toList();
         if (project == null) {
             return new ProposalExportData(team.getSectionId(), team.getId(), team.getName(), team.getKickoffRule(),
-                team.getMeetingSchedule(), null, exportedMembers, List.of(), Map.of());
+                team.getMeetingSchedule(), null, exportedMembers, List.of(), Map.of(), activeProjectCount);
         }
         Map<ProposalSectionType, ProposalSection> sections = sectionsByProject.getOrDefault(project.getId(), List.of())
             .stream().collect(toMap(ProposalSection::getType, section -> section));
@@ -143,7 +146,7 @@ public class ProposalExportQueryService {
             project.getApprovalStatus(), project.getProposalCompletedAt(), project.getProposalRevision(),
             project.getCreatedAt(), project.getUpdatedAt());
         return new ProposalExportData(team.getSectionId(), team.getId(), team.getName(), team.getKickoffRule(),
-            team.getMeetingSchedule(), proposal, exportedMembers, exportedSections, Map.copyOf(images));
+            team.getMeetingSchedule(), proposal, exportedMembers, exportedSections, Map.copyOf(images), activeProjectCount);
     }
 
     private static String name(Map<String, User> users, String id) {

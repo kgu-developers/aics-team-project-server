@@ -54,7 +54,7 @@ class ProposalExportSheetProviderTest {
         given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL)).willReturn(List.of(
             new SectionDetail(Section.builder().id(7L).code("SEC-07").classTime("월 1-3").build(), null, null)));
         given(query.getBySectionId(7L)).willReturn(List.of(
-            new ProposalExportData(7L, 42L, "미작성 팀", null, null, null, List.of(), List.of(), Map.of())));
+            new ProposalExportData(7L, 42L, "미작성 팀", null, null, null, List.of(), List.of(), Map.of(), 0)));
     }
 
     @Test

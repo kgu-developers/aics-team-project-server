@@ -65,6 +65,7 @@ class ProposalExportQueryServiceTest {
 
         assertThat(result).extracting(row -> row.teamId()).containsExactly(1L, 2L);
         assertThat(result.get(1).proposal()).isNull();
+        assertThat(result).extracting(row -> row.activeProjectCount()).containsExactly(1L, 0L);
         var row = result.get(0);
         assertThat(row.kickoffRule()).isEqualTo("팀 규칙");
         assertThat(row.proposal().revision()).isEqualTo(3);
@@ -93,6 +94,7 @@ class ProposalExportQueryServiceTest {
         var result = service.getBySectionId(7L);
 
         assertThat(result).extracting(row -> row.proposal().id()).containsExactly(11L, 21L);
+        assertThat(result).extracting(row -> row.activeProjectCount()).containsExactly(2L, 1L);
         verify(sections).findAllByProjectIdIn(List.of(11L, 21L));
         verify(approvals).findAllByProjectIdIn(List.of(11L, 21L));
     }

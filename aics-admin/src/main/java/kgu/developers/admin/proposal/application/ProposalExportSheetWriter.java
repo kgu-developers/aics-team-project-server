@@ -20,7 +20,7 @@ public final class ProposalExportSheetWriter {
         CellStyle textStyle = workbook.createCellStyle();
         textStyle.setQuotePrefixed(true);
         Sheet summary = sheet(workbook, "제안서목록", "팀 ID", "프로젝트 ID", "분할번호", "팀명", "확정 주제 후보 ID",
-            "제목", "작성 여부", "승인 상태", "제안 완료 여부", "제안 완료 시각", "제안 리비전", "생성 시각", "수정 시각");
+            "제목", "작성 여부", "승인 상태", "제안 완료 여부", "제안 완료 시각", "제안 리비전", "생성 시각", "수정 시각", "내보내기 유의사항");
         Sheet body = sheet(workbook, "제안서본문", "팀 ID", "프로젝트 ID", "필드", "분할번호", "본문");
         Sheet datasets = sheet(workbook, "제안서데이터", "팀 ID", "프로젝트 ID", "순번", "분할번호", "데이터명", "설명", "예상 개수", "JSON 원문");
         Sheet screens = sheet(workbook, "제안서화면", "팀 ID", "프로젝트 ID", "순번", "분할번호", "화면명", "설명", "이미지 파일 ID", "파일명", "이미지 상태", "JSON 원문");
@@ -33,12 +33,15 @@ public final class ProposalExportSheetWriter {
             String projectId = proposal == null ? "" : text(proposal.id());
             String[] identity = {teamId, projectId};
             if (proposal == null) {
-                row(summary, textStyle, identity, team.teamName(), "", "", "미작성", "", "", "", "", "", "");
+                row(summary, textStyle, identity, team.teamName(), "", "", "미작성", "", "", "", "", "", "", "");
             } else {
                 row(summary, textStyle, identity, team.teamName(), text(proposal.topicCandidateId()), proposal.title(), "작성됨",
                     proposal.approvalStatus() == null ? "" : proposal.approvalStatus().getDescription(),
                     proposal.completedAt() == null ? "미완료" : "완료", text(proposal.completedAt()), text(proposal.revision()),
-                    text(proposal.createdAt()), text(proposal.updatedAt()));
+                    text(proposal.createdAt()), text(proposal.updatedAt()), team.activeProjectCount() > 1
+                        ? "활성 프로젝트 " + team.activeProjectCount() + "건 중 최소 ID " + projectId
+                            + "만 내보냄. 나머지 " + (team.activeProjectCount() - 1) + "건의 제안서 및 승인 이력은 제외됨."
+                        : "");
                 body(body, textStyle, teamId, projectId, "설명", proposal.description());
                 body(body, textStyle, teamId, projectId, "목표", proposal.goal());
                 body(body, textStyle, teamId, projectId, "저장소 URL", proposal.repositoryUrl());

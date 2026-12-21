@@ -10,7 +10,7 @@ import kgu.developers.domain.project.domain.ProposalSectionType;
 
 public record ProposalExportData(
     Long sectionId, Long teamId, String teamName, String kickoffRule, String meetingSchedule,
-    Proposal proposal, List<Member> members, List<Section> sections, Map<Long, Image> images
+    Proposal proposal, List<Member> members, List<Section> sections, Map<Long, Image> images, long activeProjectCount
 ) {
     public record Proposal(
         Long id, Long topicCandidateId, String title, String description, String goal,
