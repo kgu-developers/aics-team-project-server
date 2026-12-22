@@ -219,6 +219,8 @@ public class MessageExportQueryService {
     }
 
     private static boolean isProfessor(User user) {
-        return user != null && user.getGlobalRole() == UserGlobalRole.ADMIN;
+        // 교수 피드백 집계(JpaTeamMessageRepository)와 같은 기준이다. 슈퍼 어드민이 보낸 쪽지도 교수가 보낸 것으로 본다.
+        return user != null
+                && (user.getGlobalRole() == UserGlobalRole.ADMIN || user.getGlobalRole() == UserGlobalRole.SUPER_ADMIN);
     }
 }

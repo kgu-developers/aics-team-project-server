@@ -59,6 +59,8 @@ class MessageExportQueryServiceTest {
                 "20261234", "a@kyonggi.ac.kr", "김철수", "pw", UserGlobalRole.USER, "010-0000-0001"));
         userRepository.save(User.create(
                 "prof", "p@kyonggi.ac.kr", "이교수", "pw", UserGlobalRole.ADMIN, "010-0000-0002"));
+        userRepository.save(User.create(
+                "super", "s@kyonggi.ac.kr", "박슈퍼", "pw", UserGlobalRole.SUPER_ADMIN, "010-0000-0003"));
         projectRepository = new FakeProjectRepository();
         milestoneRepository = mock(MilestoneRepository.class);
         midReportRepository = mock(MidReportRepository.class);
@@ -87,6 +89,22 @@ class MessageExportQueryServiceTest {
                         tuple("10팀", "10팀 질문", false));
         assertThat(rows.get(1).sender().displayName()).isEqualTo("이교수");
         assertThat(rows.get(2).sender().displayName()).isEqualTo("(탈퇴한 사용자)");
+    }
+
+    @Test
+    @DisplayName("교수(ADMIN)뿐 아니라 슈퍼 어드민(SUPER_ADMIN)이 보낸 쪽지도 교수가 보낸 것으로 구분한다")
+    void getMessageExport_TreatsSuperAdminAsProfessor() {
+        Long team = thread(SECTION_ID, "1팀");
+        send(team, "prof", "교수 글", AT, null);
+        send(team, "super", "슈퍼 어드민 글", AT.plusHours(1), null);
+        send(team, "20261234", "학생 글", AT.plusHours(2), null);
+
+        assertThat(queryService.getMessageExport(SECTION_ID).messages())
+                .extracting(MessageRow::message, MessageRow::fromProfessor)
+                .containsExactly(
+                        tuple("교수 글", true),
+                        tuple("슈퍼 어드민 글", true),
+                        tuple("학생 글", false));
     }
 
     @Test
