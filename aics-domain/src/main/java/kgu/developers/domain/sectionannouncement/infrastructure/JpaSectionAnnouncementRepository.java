@@ -10,5 +10,7 @@ public interface JpaSectionAnnouncementRepository extends JpaRepository<SectionA
         Long sectionId, LocalDateTime now
     );
 
+    List<SectionAnnouncementJpaEntity> findAllBySectionIdOrderByPublishedAtDesc(Long sectionId);
+
     List<SectionAnnouncementJpaEntity> findAllByPublishedAtLessThanEqualAndNotifiedAtIsNull(LocalDateTime now);
 }
