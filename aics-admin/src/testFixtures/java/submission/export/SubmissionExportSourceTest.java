@@ -87,8 +87,29 @@ class SubmissionExportSourceTest {
         });
     }
 
+    @Test
+    @DisplayName("정리한 이름이 같아지는 팀과 제목이 같은 단계는 폴더를 나눠 파일이 섞이지 않는다")
+    void fileEntries_SeparatesFoldersById() {
+        SubmissionExportData data = dataWithFiles(
+                new SubmissionExportData.FileRow(1L, "A/B", 10L, "보고서 v1.0", "a.pdf", "k1", 10L),
+                new SubmissionExportData.FileRow(1L, "A/B", 11L, "보고서 v1.0", "b.pdf", "k2", 10L),
+                new SubmissionExportData.FileRow(2L, "A_B", 10L, "보고서 v1.0", "c.pdf", "k3", 10L),
+                new SubmissionExportData.FileRow(1L, "A/B", 10L, "보고서 v1.0", "d.pdf", "k4", 10L));
+
+        assertThat(source.fileEntries(data)).extracting(ExportFileEntry::path).containsExactly(
+                "A_B/보고서 v1.0/a.pdf",
+                "A_B/보고서 v1.0-2/b.pdf",
+                "A_B-2/보고서 v1.0/c.pdf",
+                "A_B/보고서 v1.0/d.pdf");
+    }
+
     private static SubmissionExportData.FileRow file(String team, String milestone, String name, String key) {
-        return new SubmissionExportData.FileRow(team, milestone, name, key, 10L);
+        return new SubmissionExportData.FileRow(idOf(team), team, idOf(milestone), milestone, name, key, 10L);
+    }
+
+    // 같은 이름은 같은 팀·단계로 본다. 이름만 같은 서로 다른 팀·단계는 ID를 직접 넣어 만든다.
+    private static Long idOf(String name) {
+        return (long) java.util.Objects.hashCode(name);
     }
 
     private static SubmissionExportData dataWithFiles(SubmissionExportData.FileRow... files) {

@@ -148,27 +148,75 @@ class SubmissionExportQueryServiceTest {
     }
 
     @Test
-    @DisplayName("첫 제출이 마감 뒤면 지각, 버전별 지각 여부도 따로 적는다")
-    void getSubmissionExport_MarksLateSubmissions() {
+    @DisplayName("현재 버전의 제출 이력이 없으면 이전 버전 파일을 최신으로 내보내지 않고 유의사항에 적는다")
+    void getSubmissionExport_ExcludesFilesWhenCurrentVersionHistoryMissing() {
+        Submission submission = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 3);
+        SubmissionVersion second = version(submission.getId(), 2, LocalDateTime.of(2026, 11, 20, 9, 0));
+        submissionArtifactRepository.saveAll(List.of(
+                SubmissionArtifact.file(second.getId(), null, file("old.pdf", 500L, false))));
+
+        SubmissionExportData data = queryService.getSubmissionExport(SECTION_ID);
+
+        assertThat(data.files()).isEmpty();
+        assertThat(data.artifacts()).isEmpty();
+        assertThat(data.versions()).extracting(SubmissionExportData.VersionRow::version).containsExactly(2);
+        SubmissionExportData.SubmissionRow row = data.submissions().get(0);
+        assertThat(row.currentVersion()).isEqualTo(3);
+        assertThat(row.fileCount()).isZero();
+        assertThat(row.note()).isEqualTo("현재 버전 3의 제출 이력이 없어 파일을 제외함");
+    }
+
+    @Test
+    @DisplayName("같은 팀·단계에 제출 건이 여럿이면 ID가 가장 작은 건만 내보내고 중복을 유의사항에 적는다")
+    void getSubmissionExport_KeepsLowestIdAndNotesDuplicates() {
+        Submission first = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 1);
+        Submission duplicate = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 1);
+        SubmissionVersion firstVersion = version(first.getId(), 1, LocalDateTime.of(2026, 11, 18, 9, 0));
+        SubmissionVersion duplicateVersion = version(duplicate.getId(), 1, LocalDateTime.of(2026, 11, 19, 9, 0));
+        submissionArtifactRepository.saveAll(List.of(
+                SubmissionArtifact.file(firstVersion.getId(), null, file("first.pdf", 100L, false)),
+                SubmissionArtifact.file(duplicateVersion.getId(), null, file("duplicate.pdf", 200L, false))));
+
+        SubmissionExportData data = queryService.getSubmissionExport(SECTION_ID);
+
+        assertThat(data.files()).extracting(SubmissionExportData.FileRow::fileName).containsExactly("first.pdf");
+        assertThat(data.submissions().get(0).note()).isEqualTo(
+                "같은 팀·단계에 제출 건이 2건이라 ID " + first.getId() + "만 내보냄(나머지 1건 제외)");
+    }
+
+    @Test
+    @DisplayName("문제가 없는 제출 건에는 유의사항이 없다")
+    void getSubmissionExport_NoNoteWhenConsistent() {
+        Submission submission = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 1);
+        version(submission.getId(), 1, LocalDateTime.of(2026, 11, 18, 9, 0));
+
+        assertThat(queryService.getSubmissionExport(SECTION_ID).submissions())
+                .allSatisfy(row -> assertThat(row.note()).isNull());
+    }
+
+    @Test
+    @DisplayName("아직 제출한 적 없는 제출 건(버전 0)은 이력이 없어도 정상이라 유의사항이 없다")
+    void getSubmissionExport_NoNoteForNeverSubmitted() {
+        submission(teamId, FINAL_REPORT_ID, SubmissionStatus.NOT_SUBMITTED, 0);
+
+        SubmissionExportData.SubmissionRow row = queryService.getSubmissionExport(SECTION_ID).submissions().get(0);
+
+        assertThat(row.note()).isNull();
+        assertThat(row.currentVersion()).isNull();
+    }
+
+    @Test
+    @DisplayName("지각 여부는 현재 마감이 아니라 제출할 때 저장한 값을 쓴다(제출 현황은 첫 제출 기준)")
+    void getSubmissionExport_UsesStoredLateFlag() {
         Submission submission = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 2);
-        version(submission.getId(), 1, FINAL_DUE.plusHours(1));
-        version(submission.getId(), 2, FINAL_DUE.plusDays(1));
+        // 마감이 나중에 바뀐 상황: 저장된 값이 지금 마감과 비교한 결과와 반대다.
+        version(submission.getId(), 1, FINAL_DUE.minusHours(2), true);
+        version(submission.getId(), 2, FINAL_DUE.plusDays(1), false);
 
         SubmissionExportData data = queryService.getSubmissionExport(SECTION_ID);
 
         assertThat(data.submissions().get(0).late()).isTrue();
-        assertThat(data.versions()).extracting(SubmissionExportData.VersionRow::late).containsExactly(true, true);
-    }
-
-    @Test
-    @DisplayName("마감 전에 낸 제출은 지각이 아니다")
-    void getSubmissionExport_OnTimeSubmissionIsNotLate() {
-        Submission submission = submission(teamId, FINAL_REPORT_ID, SubmissionStatus.SUBMITTED, 1);
-        version(submission.getId(), 1, FINAL_DUE.minusHours(2));
-
-        SubmissionExportData data = queryService.getSubmissionExport(SECTION_ID);
-
-        assertThat(data.submissions().get(0).late()).isFalse();
+        assertThat(data.versions()).extracting(SubmissionExportData.VersionRow::late).containsExactly(true, false);
     }
 
     @Test
@@ -265,8 +313,13 @@ class SubmissionExportQueryServiceTest {
     }
 
     private SubmissionVersion version(Long submissionId, int version, LocalDateTime submittedAt) {
+        return version(submissionId, version, submittedAt, false);
+    }
+
+    private SubmissionVersion version(Long submissionId, int version, LocalDateTime submittedAt, boolean late) {
         return submissionVersionRepository.save(SubmissionVersion.builder()
-                .submissionId(submissionId).version(version).submittedBy("20261234").submittedAt(submittedAt).build());
+                .submissionId(submissionId).version(version).submittedBy("20261234").submittedAt(submittedAt)
+                .late(late).build());
     }
 
     private Long file(String fileName, long size, boolean deleted) {

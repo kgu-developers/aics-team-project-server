@@ -38,7 +38,9 @@ public record SubmissionExportData(
             LocalDateTime completedAt,
             SectionArtifactMember completedBy,
             int fileCount,
-            long totalFileSize
+            long totalFileSize,
+            // 내보낸 데이터를 그대로 믿으면 안 되는 사정(제출 이력 불일치, 중복 제출 건)을 적는다. 없으면 null.
+            String note
     ) {
     }
 
@@ -77,8 +79,11 @@ public record SubmissionExportData(
     }
 
     // ZIP에 넣을 실제 파일. 저장 경로(storageKey)로 S3에서 하나씩 받는다.
+    // teamId·milestoneId는 ZIP 폴더를 나누는 기준이다. 이름만으로는 서로 다른 팀·단계가 같은 폴더가 될 수 있다.
     public record FileRow(
+            Long teamId,
             String teamName,
+            Long milestoneId,
             String milestoneTitle,
             String fileName,
             String storageKey,

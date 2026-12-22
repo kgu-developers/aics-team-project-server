@@ -30,6 +30,7 @@ final class SubmissionExportAssembler {
     private final Map<Long, List<SubmissionMemberConfirmation>> confirmations;
     private final Map<Long, SubmissionVersion> latestVersions;
     private final Map<Long, List<SubmissionArtifact>> artifacts;
+    private final Map<Long, String> notes;
 
     SubmissionExportAssembler(
             Map<String, String> names,
@@ -39,7 +40,8 @@ final class SubmissionExportAssembler {
             Map<Long, List<SubmissionVersion>> versions,
             Map<Long, List<SubmissionMemberConfirmation>> confirmations,
             Map<Long, SubmissionVersion> latestVersions,
-            Map<Long, List<SubmissionArtifact>> artifacts
+            Map<Long, List<SubmissionArtifact>> artifacts,
+            Map<Long, String> notes
     ) {
         this.names = names;
         this.requirementLabels = requirementLabels;
@@ -49,6 +51,7 @@ final class SubmissionExportAssembler {
         this.confirmations = confirmations;
         this.latestVersions = latestVersions;
         this.artifacts = artifacts;
+        this.notes = notes;
     }
 
     void assemble(
@@ -95,7 +98,8 @@ final class SubmissionExportAssembler {
                 submission == null || submitted.isEmpty() ? null : submission.getCurrentVersion(),
                 submitted.isEmpty() ? null : submitted.get(0).getSubmittedAt(),
                 latest == null ? null : latest.getSubmittedAt(),
-                submitted.isEmpty() ? null : late(dueAt, submitted.get(0).getSubmittedAt()),
+                // 지각 여부는 제출할 때 저장한 값을 쓴다. 마감을 나중에 바꿔도 화면의 제출 이력과 같게 나온다.
+                submitted.isEmpty() ? null : submitted.get(0).isLate(),
                 latest == null ? null : person(latest.getSubmittedBy()),
                 submission == null ? null : submission.getReopenedAt(),
                 submission == null ? null : person(submission.getReopenedBy()),
@@ -103,7 +107,8 @@ final class SubmissionExportAssembler {
                 submission == null ? null : submission.getCompletedAt(),
                 submission == null ? null : person(submission.getCompletedBy()),
                 fileCount,
-                totalSize));
+                totalSize,
+                submission == null ? null : notes.get(submission.getId())));
 
         for (SubmissionVersion version : submitted) {
             versionRows.add(new VersionRow(
@@ -114,7 +119,7 @@ final class SubmissionExportAssembler {
                     version.getChangeNote(),
                     person(version.getSubmittedBy()),
                     version.getSubmittedAt(),
-                    late(dueAt, version.getSubmittedAt())));
+                    version.isLate()));
         }
 
         if (submission != null) {
@@ -140,7 +145,8 @@ final class SubmissionExportAssembler {
                 }
                 artifactRows.add(new ArtifactRow(team.getName(), milestone.getTitle(), latest.getVersion(),
                         label, ArtifactType.FILE, file.getFileName(), file.getSize(), null));
-                fileRows.add(new FileRow(team.getName(), milestone.getTitle(), file.getFileName(),
+                fileRows.add(new FileRow(team.getId(), team.getName(), milestone.getId(), milestone.getTitle(),
+                        file.getFileName(),
                         file.getStorageKey(), file.getSize()));
             } else {
                 String value = artifact.getType() == ArtifactType.TEXT ? artifact.getContent() : artifact.getUrl();
@@ -152,12 +158,5 @@ final class SubmissionExportAssembler {
 
     private SectionArtifactMember person(String studentNumber) {
         return studentNumber == null ? null : new SectionArtifactMember(studentNumber, names.get(studentNumber));
-    }
-
-    private Boolean late(LocalDateTime dueAt, LocalDateTime submittedAt) {
-        if (dueAt == null || submittedAt == null) {
-            return null;
-        }
-        return submittedAt.isAfter(dueAt);
     }
 }
