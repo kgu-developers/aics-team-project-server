@@ -111,7 +111,7 @@ class TeamExportSheetProviderTest {
         var bytes=new ByteArrayOutputStream();
         assertThatThrownBy(() -> stream.writeTo(bytes)).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(query);
-        assertThat(java.util.HexFormat.of().formatHex(bytes.toByteArray())).doesNotContain("504b0506");
+        assertThat(bytes.size()).isZero();
     }
 
     private UsernamePasswordAuthenticationToken principal() {
