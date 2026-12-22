@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
@@ -25,6 +24,7 @@ import kgu.developers.domain.milestone.domain.MilestoneStatus;
 import kgu.developers.domain.auth.domain.LoginRole;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 
+import kgu.developers.admin.export.application.ExportZipOutputStream;
 import kgu.developers.admin.submission.presentation.response.SubmissionAdminListResponse;
 import kgu.developers.admin.submission.presentation.response.SubmissionAdminResponse;
 import kgu.developers.admin.submission.presentation.response.SubmissionArtifactAdminResponse;
@@ -374,7 +374,7 @@ public class SubmissionAdminFacade {
 
     private void writeZip(List<FileObject> fileObjects, OutputStream outputStream, Long sectionId, String professorId, Long tokenIssuedAtMillis) {
         Set<String> usedNames = new HashSet<>();
-        try (ZipOutputStream zipOutputStream = new ZipOutputStream(outputStream)) {
+        try (ExportZipOutputStream zipOutputStream = new ExportZipOutputStream(outputStream)) {
             for (FileObject fileObject : fileObjects) {
                 if (tokenRevocationStore.isRevoked(professorId, tokenIssuedAtMillis)) {
                     throw new AccessDeniedException("인증 정보가 무효화되었습니다.");
@@ -390,6 +390,7 @@ public class SubmissionAdminFacade {
                 }
                 zipOutputStream.closeEntry();
             }
+            zipOutputStream.finish();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

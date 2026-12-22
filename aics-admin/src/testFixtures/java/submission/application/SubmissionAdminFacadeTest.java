@@ -515,8 +515,11 @@ class SubmissionAdminFacadeTest {
             return invocation.callRealMethod();
         }).when(fileStorage).download("submissions/first");
 
-        assertThatThrownBy(() -> download.body().writeTo(new ByteArrayOutputStream()))
+        var output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> download.body().writeTo(output))
                 .isInstanceOf(change.equals("redis") ? IllegalStateException.class : AccessDeniedException.class);
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("PK\u0005\u0006");
         org.mockito.Mockito.verify(fileStorage).download("submissions/first");
         org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).download("submissions/second");
         org.mockito.Mockito.verify(revocations, org.mockito.Mockito.times(2))
@@ -530,10 +533,32 @@ class SubmissionAdminFacadeTest {
         var download = prepareTwoFileDownload();
         loseDownloadAccess(change);
 
-        assertThatThrownBy(() -> download.body().writeTo(new ByteArrayOutputStream()))
+        var output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> download.body().writeTo(output))
                 .isInstanceOf(change.equals("redis") ? IllegalStateException.class : AccessDeniedException.class);
+        assertThat(output.size()).isZero();
         org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never())
                 .download(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void downloadArtifactsZip_TransferFailureDoesNotFinalizeZip() {
+        var download = prepareTwoFileDownload();
+        given(fileStorage.download("submissions/first")).willReturn(new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public long transferTo(java.io.OutputStream output) throws java.io.IOException {
+                output.write(new byte[] {1, 2, 3});
+                throw new java.io.IOException("transfer interrupted");
+            }
+        });
+        var output = new ByteArrayOutputStream();
+
+        assertThatThrownBy(() -> download.body().writeTo(output))
+                .isInstanceOf(java.io.UncheckedIOException.class)
+                .hasCauseInstanceOf(java.io.IOException.class);
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("PK\u0005\u0006");
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).download("submissions/second");
     }
 
     private void loseDownloadAccess(String change) {
@@ -574,6 +599,8 @@ class SubmissionAdminFacadeTest {
     private List<String> zipEntryNames(SubmissionArtifactsZipDownload download) throws Exception {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         download.body().writeTo(buffer);
+        assertThat(new String(buffer.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .contains("PK\u0005\u0006");
         List<String> entryNames = new ArrayList<>();
         try (ZipInputStream zipInputStream = new ZipInputStream(new ByteArrayInputStream(buffer.toByteArray()))) {
             ZipEntry entry;
