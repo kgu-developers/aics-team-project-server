@@ -1,15 +1,8 @@
 package sectionannouncement.export;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -18,42 +11,18 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.access.AccessDeniedException;
 
 import kgu.developers.admin.sectionannouncement.export.AnnouncementExportSource;
 import kgu.developers.admin.sectionannouncement.export.AnnouncementExportSource.ExportFileEntry;
-import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.sectionannouncement.application.query.AnnouncementExportData;
 import kgu.developers.domain.sectionannouncement.application.query.AnnouncementExportData.AnnouncementRow;
 import kgu.developers.domain.sectionannouncement.application.query.AnnouncementExportData.AttachmentRow;
-import kgu.developers.domain.sectionannouncement.application.query.AnnouncementExportQueryService;
 
 class AnnouncementExportTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 10, 14, 5);
 
-    private final SectionQueryService sectionQueryService = mock(SectionQueryService.class);
-    private final AnnouncementExportQueryService queryService = mock(AnnouncementExportQueryService.class);
-    private final AnnouncementExportSource source = new AnnouncementExportSource(
-            sectionQueryService, queryService,
-            Clock.fixed(Instant.parse("2026-12-18T03:00:00Z"), ZoneOffset.ofHours(9)));
-
-    @Test
-    @DisplayName("담당 분반이 아니면 조회하지 않고 거부한다")
-    void collect_RejectsSectionNotOwnedByProfessor() {
-        assertThatThrownBy(() -> source.collect(1L, "prof")).isInstanceOf(AccessDeniedException.class);
-        verifyNoInteractions(queryService);
-    }
-
-    @Test
-    @DisplayName("담당 분반이면 서비스 시계의 현재 시각으로 조회한다")
-    void collect_QueriesWithServiceTime() {
-        given(sectionQueryService.isActiveSectionOwnedByProfessor(1L, "prof")).willReturn(true);
-        given(queryService.getAnnouncementExport(1L, LocalDateTime.of(2026, 12, 18, 12, 0)))
-                .willReturn(AnnouncementExportData.EMPTY);
-
-        assertThat(source.collect(1L, "prof")).isSameAs(AnnouncementExportData.EMPTY);
-    }
+    private final AnnouncementExportSource source = new AnnouncementExportSource();
 
     @Test
     @DisplayName("공지 시트에 상태와 첨부 파일 이름까지 쓰고, 수식처럼 보이는 값은 문자열로 고정한다")

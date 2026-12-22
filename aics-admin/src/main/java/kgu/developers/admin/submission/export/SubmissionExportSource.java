@@ -7,30 +7,15 @@ import java.util.Map;
 import java.util.Set;
 
 import org.apache.poi.ss.usermodel.Workbook;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 import kgu.developers.admin.submission.application.ZipEntryNames;
-import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.submission.application.query.SubmissionExportData;
-import kgu.developers.domain.submission.application.query.SubmissionExportQueryService;
-import lombok.RequiredArgsConstructor;
 
-// 분반 내보내기에서 "제출물" 항목이 하는 일을 한곳에 모은다: 조회, 시트 쓰기, ZIP에 넣을 파일 경로 만들기.
-// 조회는 각 질의 서비스가 자기 트랜잭션에서 끝내므로 이 클래스에는 트랜잭션을 두지 않는다.
+// 분반 내보내기의 "제출물" 항목에서 조회 이후의 일을 맡는다: 시트 쓰기, ZIP에 넣을 파일 경로 만들기.
+// 조회와 소유권 확인은 SubmissionExportSheetProvider와 분반 내보내기 틀이 한다.
 @Component
-@RequiredArgsConstructor
 public class SubmissionExportSource {
-    private final SectionQueryService sectionQueryService;
-    private final SubmissionExportQueryService submissionExportQueryService;
-
-    public SubmissionExportData collect(Long sectionId, String professorId) {
-        if (!sectionQueryService.isActiveSectionOwnedByProfessor(sectionId, professorId)) {
-            throw new AccessDeniedException("담당 분반의 제출물만 내보낼 수 있습니다.");
-        }
-        return submissionExportQueryService.getSubmissionExport(sectionId);
-    }
-
     public void writeSheets(Workbook workbook, SubmissionExportData data) {
         SubmissionExportSheetWriter.write(workbook, data);
     }

@@ -1,11 +1,6 @@
 package teammessage.export;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -18,13 +13,10 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.access.AccessDeniedException;
 
 import kgu.developers.admin.teammessage.export.MessageExportSource;
-import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.submission.application.query.SectionArtifactMember;
 import kgu.developers.domain.teammessage.application.query.MessageExportData;
-import kgu.developers.domain.teammessage.application.query.MessageExportQueryService;
 import kgu.developers.domain.teammessage.domain.TeamMessageRelatedType;
 
 class MessageExportTest {
@@ -32,27 +24,7 @@ class MessageExportTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 10, 14, 5);
     private static final SectionArtifactMember PROF = new SectionArtifactMember("prof", "이교수");
 
-    private final SectionQueryService sectionQueryService = mock(SectionQueryService.class);
-    private final MessageExportQueryService queryService = mock(MessageExportQueryService.class);
-    private final MessageExportSource source = new MessageExportSource(sectionQueryService, queryService);
-
-    @Test
-    @DisplayName("담당 분반이 아니면 조회하지 않고 거부한다")
-    void collect_RejectsSectionNotOwnedByProfessor() {
-        given(sectionQueryService.isActiveSectionOwnedByProfessor(1L, "prof")).willReturn(false);
-
-        assertThatThrownBy(() -> source.collect(1L, "prof")).isInstanceOf(AccessDeniedException.class);
-        verify(queryService, never()).getMessageExport(1L);
-    }
-
-    @Test
-    @DisplayName("담당 분반이면 쪽지 데이터를 돌려준다")
-    void collect_ReturnsDataForOwnedSection() {
-        given(sectionQueryService.isActiveSectionOwnedByProfessor(1L, "prof")).willReturn(true);
-        given(queryService.getMessageExport(1L)).willReturn(MessageExportData.EMPTY);
-
-        assertThat(source.collect(1L, "prof")).isSameAs(MessageExportData.EMPTY);
-    }
+    private final MessageExportSource source = new MessageExportSource();
 
     @Test
     @DisplayName("쪽지·일괄 발송 시트를 정해진 열 순서로 쓴다")
