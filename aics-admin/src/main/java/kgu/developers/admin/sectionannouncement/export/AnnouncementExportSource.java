@@ -1,7 +1,5 @@
 package kgu.developers.admin.sectionannouncement.export;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -9,32 +7,16 @@ import java.util.List;
 import java.util.Set;
 
 import org.apache.poi.ss.usermodel.Workbook;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 import kgu.developers.admin.submission.application.ZipEntryNames;
-import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.sectionannouncement.application.query.AnnouncementExportData;
-import kgu.developers.domain.sectionannouncement.application.query.AnnouncementExportQueryService;
-import lombok.RequiredArgsConstructor;
 
-// 분반 내보내기의 "공지" 항목: 소유권 확인 후 조회하고, 시트를 쓰고, ZIP에 넣을 첨부 파일 목록을 만든다.
+// 분반 내보내기의 "공지" 항목에서 조회 이후의 일을 맡는다: 시트 쓰기, ZIP에 넣을 첨부 파일 목록 만들기.
 @Component
-@RequiredArgsConstructor
 public class AnnouncementExportSource {
     private static final int MAX_TITLE_LENGTH_IN_FOLDER_NAME = 60;
     private static final String ROOT = "공지";
-
-    private final SectionQueryService sectionQueryService;
-    private final AnnouncementExportQueryService announcementExportQueryService;
-    private final Clock serviceClock;
-
-    public AnnouncementExportData collect(Long sectionId, String professorId) {
-        if (!sectionQueryService.isActiveSectionOwnedByProfessor(sectionId, professorId)) {
-            throw new AccessDeniedException("담당 분반의 공지만 내보낼 수 있습니다.");
-        }
-        return announcementExportQueryService.getAnnouncementExport(sectionId, LocalDateTime.now(serviceClock));
-    }
 
     public void writeSheets(Workbook workbook, AnnouncementExportData data) {
         AnnouncementExportSheetWriter.write(workbook, data);
