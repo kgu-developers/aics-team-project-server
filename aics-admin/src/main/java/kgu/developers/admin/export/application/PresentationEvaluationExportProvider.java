@@ -7,7 +7,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,7 +47,7 @@ public class PresentationEvaluationExportProvider implements ExportSheetProvider
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
+    public PreparedSheet prepareSheet(Long sectionId) {
         List<Milestone> milestones = milestoneRepository.findAllBySectionIdOrderByWeekNumber(sectionId)
                 .stream()
                 .filter(milestone -> milestone.getType() == MilestoneType.PRESENTATION
@@ -58,18 +57,23 @@ public class PresentationEvaluationExportProvider implements ExportSheetProvider
                 .collect(Collectors.toMap(Team::getId, Team::getName));
         List<TeamEvaluationCriterion> orderedCriteria = criterionRepository
                 .findAllBySectionIdOrderByDisplayOrder(sectionId);
-        ExportTable rubric = new ExportTable(workbook, "팀 발표평가 항목", "평가 항목 ID", "표시 순서", "평가 항목", "최대 점수");
+        PreparedExportTable rubric = new PreparedExportTable("팀 발표평가 항목", "평가 항목 ID", "표시 순서", "평가 항목", "최대 점수");
         orderedCriteria.forEach(item -> rubric.row(item.getId(), item.getDisplayOrder(), item.getTitle(), item.getMaxScore()));
         Map<Long, TeamEvaluationCriterion> criteria = orderedCriteria.stream()
                 .collect(Collectors.toMap(TeamEvaluationCriterion::getId, Function.identity()));
 
-        writeProfessorEvaluations(workbook, milestones, teamNames, criteria);
-        writeStudentEvaluations(workbook, milestones, teamNames, criteria);
+        PreparedSheet professor = prepareProfessorEvaluations(milestones, teamNames, criteria);
+        PreparedSheet student = prepareStudentEvaluations(milestones, teamNames, criteria);
+        return workbook -> {
+            rubric.writeTo(workbook);
+            professor.writeTo(workbook);
+            student.writeTo(workbook);
+        };
     }
 
-    private void writeProfessorEvaluations(Workbook workbook, List<Milestone> milestones,
+    private PreparedSheet prepareProfessorEvaluations(List<Milestone> milestones,
             Map<Long, String> teamNames, Map<Long, TeamEvaluationCriterion> criteria) {
-        ExportTable table = new ExportTable(workbook, "교수 발표평가",
+        PreparedExportTable table = new PreparedExportTable("교수 발표평가",
                 "마일스톤 ID", "마일스톤", "팀 ID", "팀명", "교수자 ID", "제출 시각",
                 "평가 항목 ID", "평가 항목", "최대 점수", "점수", "교수자 메모");
 
@@ -87,9 +91,10 @@ public class PresentationEvaluationExportProvider implements ExportSheetProvider
             evaluations.forEach(evaluation -> writeProfessorEvaluation(table, milestone, evaluation,
                     teamNames, criteria, scores.getOrDefault(evaluation.getId(), List.of())));
         }
+        return table;
     }
 
-    private void writeProfessorEvaluation(ExportTable table, Milestone milestone,
+    private void writeProfessorEvaluation(PreparedExportTable table, Milestone milestone,
             ProfessorPresentationEvaluation evaluation, Map<Long, String> teamNames,
             Map<Long, TeamEvaluationCriterion> criteria, List<ProfessorPresentationEvaluationScore> scores) {
         if (scores.isEmpty()) {
@@ -108,9 +113,9 @@ public class PresentationEvaluationExportProvider implements ExportSheetProvider
                 });
     }
 
-    private void writeStudentEvaluations(Workbook workbook, List<Milestone> milestones,
+    private PreparedSheet prepareStudentEvaluations(List<Milestone> milestones,
             Map<Long, String> teamNames, Map<Long, TeamEvaluationCriterion> criteria) {
-        ExportTable table = new ExportTable(workbook, "학생 발표평가",
+        PreparedExportTable table = new PreparedExportTable("학생 발표평가",
                 "마일스톤 ID", "마일스톤", "평가자 학번", "평가 대상 팀 ID", "평가 대상 팀명",
                 "제출 여부", "제출 시각", "평가 항목 ID", "평가 항목", "최대 점수", "점수");
 
@@ -126,6 +131,7 @@ public class PresentationEvaluationExportProvider implements ExportSheetProvider
             evaluations.forEach(evaluation -> writeStudentEvaluation(table, milestone, evaluation,
                     teamNames, criteria, scores.getOrDefault(evaluation.getId(), List.of())));
         }
+        return table;
     }
 
     private Map<Long, List<TeamEvaluationScore>> scoresByEvaluation(List<TeamEvaluation> evaluations,
@@ -139,7 +145,7 @@ public class PresentationEvaluationExportProvider implements ExportSheetProvider
                 .collect(Collectors.groupingBy(TeamEvaluationScore::getTeamEvaluationId));
     }
 
-    private void writeStudentEvaluation(ExportTable table, Milestone milestone,
+    private void writeStudentEvaluation(PreparedExportTable table, Milestone milestone,
             TeamEvaluation evaluation, Map<Long, String> teamNames,
             Map<Long, TeamEvaluationCriterion> criteria, List<TeamEvaluationScore> scores) {
         if (scores.isEmpty()) {

@@ -69,7 +69,7 @@ class MidReportExportProviderTest {
         given(reports.findAllByTeamIdInAndMilestoneId(List.of(10L), 20L)).willReturn(List.of(report));
 
         try (Workbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, 1L);
+            provider.prepareSheet(1L).writeTo(workbook);
             var sheet = workbook.getSheet("중간보고서");
             assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(3);
             assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("10");
@@ -90,7 +90,7 @@ class MidReportExportProviderTest {
                 """)));
         stubSnapshot(team, report);
         try (Workbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, 1L);
+            provider.prepareSheet(1L).writeTo(workbook);
             assertThat(workbook.getSheet("중간보고서").getRow(1).getCell(11).getStringCellValue())
                     .doesNotContain("imageUrl", "signed.example").contains("imageFileId");
         }
@@ -139,7 +139,7 @@ class MidReportExportProviderTest {
         stubSnapshot(team, draft);
 
         try (Workbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, 1L);
+            provider.prepareSheet(1L).writeTo(workbook);
             assertThat(workbook.getSheet("중간보고서").getPhysicalNumberOfRows()).isOne();
         }
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -160,7 +160,7 @@ class MidReportExportProviderTest {
                         [{"key":"title","value":"기존 제출"}]
                         """))));
         try (Workbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, 1L);
+            provider.prepareSheet(1L).writeTo(workbook);
             var row = workbook.getSheet("중간보고서").getRow(1);
             assertThat(row.getCell(5).getStringCellValue()).isEqualTo("REVISION_REQUESTED");
             assertThat(row.getCell(11).getStringCellValue()).isEqualTo("기존 제출");

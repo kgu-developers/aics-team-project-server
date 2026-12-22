@@ -32,7 +32,7 @@ class PeerEvaluationExportSheetProviderTest {
         given(query.getBySectionId(7L)).willReturn(data());
 
         try (var workbook = new XSSFWorkbook()) {
-            new PeerEvaluationExportSheetProvider(query).write(workbook, 7L);
+            new PeerEvaluationExportSheetProvider(query).prepareSheet(7L).writeTo(workbook);
 
             assertThat(workbook.getNumberOfSheets()).isEqualTo(6);
             assertThat(workbook.getSheet("상호평가양식").getRow(1).getCell(1).getStringCellValue()).isEqualTo("7");

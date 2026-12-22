@@ -12,7 +12,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -59,8 +58,8 @@ public class MidReportExportProvider implements ExportSheetProvider {
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
-        ExportTable table = new ExportTable(workbook, "중간보고서",
+    public PreparedSheet prepareSheet(Long sectionId) {
+        PreparedExportTable table = new PreparedExportTable("중간보고서",
                 "팀 ID", "팀명", "보고서 ID", "마일스톤 ID", "보고서 제목", "상태",
                 "제출 시각", "제출자", "블록", "항목", "항목명", "내용");
         forEachReport(sectionId, snapshot -> {
@@ -80,6 +79,7 @@ public class MidReportExportProvider implements ExportSheetProvider {
                 }
             }
         });
+        return table;
     }
 
     @Override

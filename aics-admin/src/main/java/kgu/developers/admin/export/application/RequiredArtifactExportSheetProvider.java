@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.stereotype.Component;
 
 import kgu.developers.domain.feedback.application.query.RequiredArtifactQueryService;
@@ -25,8 +24,8 @@ public class RequiredArtifactExportSheetProvider implements ExportSheetProvider 
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
-        ExportTable table = new ExportTable(workbook, "필수 산출물",
+    public PreparedSheet prepareSheet(Long sectionId) {
+        PreparedExportTable table = new PreparedExportTable("필수 산출물",
                 "마일스톤 ID", "주차", "마일스톤", "산출물 ID", "산출물명", "유형", "필수 여부",
                 "허용 확장자", "최대 크기(MB)", "등록 시각", "수정 시각");
         List<Milestone> milestones = milestoneQueryService.getMilestones(sectionId, null);
@@ -41,5 +40,6 @@ public class RequiredArtifactExportSheetProvider implements ExportSheetProvider 
                         artifact.getUpdatedAt());
             }
         }
+        return table;
     }
 }

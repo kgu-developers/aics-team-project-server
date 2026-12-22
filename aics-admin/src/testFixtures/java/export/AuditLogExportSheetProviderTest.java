@@ -2,7 +2,9 @@ package export;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,7 +39,7 @@ class AuditLogExportSheetProviderTest {
                 .willReturn(new PageImpl<>(List.of(first), PageRequest.of(0, 500), 1));
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, 7L);
+            provider.prepareSheet(7L).writeTo(workbook);
 
             Sheet sheet = workbook.getSheet("감사 로그");
             assertThat(sheet).isNotNull();
@@ -71,13 +73,15 @@ class AuditLogExportSheetProviderTest {
                 org.mockito.ArgumentMatchers.argThat(page -> page.getPageNumber() == 1)))
                 .willReturn(new PageImpl<>(List.of(second), secondPage, 501));
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, 7L);
-            assertThat(workbook.getSheet("감사 로그").getLastRowNum()).isEqualTo(2);
-        }
-
+        var prepared = provider.prepareSheet(7L);
         verify(auditLogs, org.mockito.Mockito.times(2)).getSectionActivities(
                 org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.any(Pageable.class));
+        clearInvocations(auditLogs);
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            prepared.writeTo(workbook);
+            assertThat(workbook.getSheet("감사 로그").getLastRowNum()).isEqualTo(2);
+        }
+        verifyNoInteractions(auditLogs);
     }
 
     private AuditLog log(Long id, String actorId, LocalDateTime createdAt) {

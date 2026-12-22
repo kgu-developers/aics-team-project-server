@@ -89,7 +89,7 @@ class PresentationAndGradeExportProviderTest {
                 teamEvaluationRepository, teamScoreRepository);
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, SECTION_ID);
+            provider.prepareSheet(SECTION_ID).writeTo(workbook);
 
             assertThat(workbook.getSheet("팀 발표평가 항목").getRow(1).getCell(2).getStringCellValue())
                     .isEqualTo("발표 완성도");
@@ -124,7 +124,7 @@ class PresentationAndGradeExportProviderTest {
         GradeExportProvider provider = new GradeExportProvider(gradeRepository, teamRepository);
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            provider.write(workbook, SECTION_ID);
+            provider.prepareSheet(SECTION_ID).writeTo(workbook);
 
             Sheet sheet = workbook.getSheet("성적");
             assertThat(sheet.getLastRowNum()).isEqualTo(1);

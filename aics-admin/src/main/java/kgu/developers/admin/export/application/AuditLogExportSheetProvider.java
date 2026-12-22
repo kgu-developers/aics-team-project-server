@@ -1,6 +1,5 @@
 package kgu.developers.admin.export.application;
 
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -26,8 +25,8 @@ public class AuditLogExportSheetProvider implements ExportSheetProvider {
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
-        ExportTable table = new ExportTable(workbook, "감사 로그",
+    public PreparedSheet prepareSheet(Long sectionId) {
+        PreparedExportTable table = new PreparedExportTable("감사 로그",
                 "발생 시각", "행위자 학번", "이벤트", "대상 유형", "대상 식별자");
         int pageNumber = 0;
         Page<AuditLog> page;
@@ -42,5 +41,6 @@ public class AuditLogExportSheetProvider implements ExportSheetProvider {
                     log.getTargetId()));
             pageNumber++;
         } while (page.hasNext());
+        return table;
     }
 }

@@ -18,9 +18,13 @@ public class PeerEvaluationExportSheetProvider implements ExportSheetProvider {
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
+    public PreparedSheet prepareSheet(Long sectionId) {
         PeerEvaluationExportData data = queryService.getBySectionId(sectionId);
 
+        return workbook -> writeResponses(workbook, data);
+    }
+
+    private void writeResponses(Workbook workbook, PeerEvaluationExportData data) {
         ExportTable forms = new ExportTable(workbook, "상호평가양식",
                 "양식ID", "분반ID", "마일스톤ID", "익명여부", "시작시각", "종료시각", "생성시각", "수정시각");
         data.forms().forEach(form -> forms.row(

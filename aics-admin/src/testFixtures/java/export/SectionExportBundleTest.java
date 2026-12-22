@@ -1,16 +1,19 @@
 package export;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.zip.ZipInputStream;
 
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.data.domain.Page;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import kgu.developers.admin.export.application.AuditLogExportSheetProvider;
@@ -30,7 +34,9 @@ import kgu.developers.admin.export.application.PeerEvaluationExportSheetProvider
 import kgu.developers.admin.export.application.PresentationEvaluationExportProvider;
 import kgu.developers.admin.export.application.RequiredArtifactExportSheetProvider;
 import kgu.developers.admin.export.application.SectionExportFacade;
+import kgu.developers.admin.proposal.application.ProposalExportSheetProvider;
 import kgu.developers.domain.auditLog.application.query.AuditLogQueryService;
+import kgu.developers.domain.auth.domain.LoginRole;
 import kgu.developers.domain.course.domain.Course;
 import kgu.developers.domain.course.domain.SemesterType;
 import kgu.developers.domain.evaluation.application.query.PeerEvaluationExportData;
@@ -44,13 +50,18 @@ import kgu.developers.domain.milestone.domain.Milestone;
 import kgu.developers.domain.milestone.domain.MilestoneSchedule;
 import kgu.developers.domain.milestone.domain.MilestoneStatus;
 import kgu.developers.domain.milestone.domain.MilestoneType;
+import kgu.developers.domain.project.application.query.ProposalExportQueryService;
 import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.section.domain.Section;
 import kgu.developers.domain.section.domain.SectionDetail;
+import kgu.developers.domain.user.application.query.UserQueryService;
+import kgu.developers.domain.user.domain.User;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import mock.repository.FakeRequiredArtifactRepository;
 
 class SectionExportBundleTest {
     private static final LocalDateTime DUE = LocalDateTime.of(2026, 12, 10, 13, 0);
+    private final TokenRevocationStore revocations = mock();
     private final SectionQueryService sections = mock();
     private final AuditLogQueryService audit = mock();
     private final PeerEvaluationExportQueryService peer = mock();
@@ -86,6 +97,29 @@ class SectionExportBundleTest {
                     "감사 로그", "마일스톤", "필수 산출물", "중간보고서", "성적", "팀 발표평가 항목", "교수 발표평가", "학생 발표평가",
                     "상호평가양식", "상호평가질문", "상호평가응답", "상호평가답변", "상호평가제출", "상호평가팀원답변");
         }
+    }
+
+    @Test
+    void emptySelectionIncludesProposalAndAllSevenAssessmentProviders() throws Exception {
+        ProposalExportQueryService proposals = mock();
+        given(proposals.getBySectionId(7L)).willReturn(List.of());
+        given(audit.getSectionActivities(eq(7L), any())).willReturn(Page.empty());
+        given(peer.getBySectionId(7L)).willReturn(new PeerEvaluationExportData(
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of()));
+        try (var workbook = download(List.of(), new ProposalExportSheetProvider(proposals))) {
+            assertThat(workbook).extracting(sheet -> sheet.getSheetName()).containsExactlyInAnyOrder(
+                    "제안서목록", "제안서본문", "제안서데이터", "제안서화면", "제안서링크", "제안서작성현황", "제안서팀원동의",
+                    "감사 로그", "마일스톤", "필수 산출물", "중간보고서", "성적", "팀 발표평가 항목", "교수 발표평가", "학생 발표평가",
+                    "상호평가양식", "상호평가질문", "상호평가응답", "상호평가답변", "상호평가제출", "상호평가팀원답변");
+        }
+        verify(proposals).getBySectionId(7L);
+    }
+
+    @Test
+    void revokedTokenStopsExportBeforeAnySelectedDataIsRead() {
+        given(revocations.isRevoked("professor", 1000L)).willReturn(true);
+        assertThatThrownBy(() -> download(null)).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(audit, peer, milestones, storage);
     }
 
     @Test
@@ -132,24 +166,40 @@ class SectionExportBundleTest {
                 "pdf", 20, null, null, deletedAt);
     }
 
-    private XSSFWorkbook download(List<String> include) throws Exception {
+    private XSSFWorkbook download(List<String> include, ExportSheetProvider... extraProviders) throws Exception {
         var output = new ByteArrayOutputStream();
         try (var context = new AnnotationConfigApplicationContext()) {
+            UserQueryService users = mock();
+            User professor = mock();
+            given(users.getUserByStudentNumber("professor")).willReturn(professor);
+            given(users.getUserRole(professor)).willReturn(LoginRole.ADMIN);
+            context.registerBean(UserQueryService.class, () -> users);
+            context.registerBean(TokenRevocationStore.class, () -> revocations);
             context.registerBean(SectionQueryService.class, () -> sections);
             context.registerBean(Clock.class, Clock::systemUTC);
             context.registerBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
             providers.forEach(provider -> context.registerBean(provider.key(), ExportSheetProvider.class, () -> provider));
+            for (var provider : extraProviders) {
+                context.registerBean(provider.key(), ExportSheetProvider.class, () -> provider);
+            }
             context.register(SectionExportFacade.class);
             context.refresh();
             context.getBean(SectionExportFacade.class)
-                    .download(2026, SemesterType.FALL, List.of(7L), include, "professor").writeTo(output);
+                    .download(2026, SemesterType.FALL, List.of(7L), include, "professor", 1000L).writeTo(output);
         }
         try (var zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
-            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
-            assertThat(zip.getNextEntry().getName()).endsWith("/분반07/분반07_학기결과.xlsx");
-            byte[] workbook = zip.readAllBytes();
-            assertThat(zip.getNextEntry().getName()).endsWith("제출원본/");
-            assertThat(zip.getNextEntry()).isNull();
+            var entries = new LinkedHashSet<String>();
+            byte[] workbook = null;
+            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                assertThat(entries.add(entry.getName())).isTrue();
+                if (entry.getName().endsWith("/분반07/분반07_학기결과.xlsx")) {
+                    workbook = zip.readAllBytes();
+                }
+            }
+            String root = SectionExportFacade.archiveName(2026, SemesterType.FALL) + "/";
+            assertThat(entries).containsExactly(root + "분반07/분반07_학기결과.xlsx",
+                    root + "분반07/제출원본/", root + "README.txt");
+            assertThat(workbook).isNotNull();
             return new XSSFWorkbook(new ByteArrayInputStream(workbook));
         }
     }
