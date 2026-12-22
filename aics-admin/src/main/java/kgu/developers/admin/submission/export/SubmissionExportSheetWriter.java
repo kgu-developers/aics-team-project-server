@@ -27,7 +27,7 @@ public final class SubmissionExportSheetWriter {
     static final String[] SUBMISSION_HEADERS = {
             "팀", "팀원", "단계", "마감 시각", "상태", "현재 버전", "첫 제출", "최신 제출", "최초 제출 지각 여부",
             "최신 제출자", "재제출 열린 시각", "재제출 연 사람", "발표 순서", "완료 시각", "완료 처리자",
-            "최신 파일 수", "최신 파일 용량(byte)"};
+            "최신 파일 수", "최신 파일 용량(byte)", "내보내기 유의사항"};
     static final String[] VERSION_HEADERS = {
             "팀", "단계", "버전", "설명", "변경 메모", "제출자", "제출 시각", "지각 여부"};
     static final String[] CONFIRMATION_HEADERS = {"팀", "단계", "팀원", "확인한 버전", "확인 시각"};
@@ -81,6 +81,7 @@ public final class SubmissionExportSheetWriter {
             writeText(row, 14, person(source.completedBy()), textStyle);
             row.createCell(15).setCellValue(source.fileCount());
             row.createCell(16).setCellValue(source.totalFileSize());
+            writeText(row, 17, source.note(), textStyle);
         }
     }
 
@@ -204,6 +205,11 @@ public final class SubmissionExportSheetWriter {
         if (value.length() <= MAX_CELL_LENGTH) {
             return value;
         }
-        return value.substring(0, MAX_CELL_LENGTH - TRUNCATED_SUFFIX.length()) + TRUNCATED_SUFFIX;
+        int end = MAX_CELL_LENGTH - TRUNCATED_SUFFIX.length();
+        // 이모지처럼 두 글자가 한 쌍인 문자가 경계에 걸리면 반쪽만 남아 엑셀에서 깨지므로 한 칸 앞에서 끊는다.
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end) + TRUNCATED_SUFFIX;
     }
 }

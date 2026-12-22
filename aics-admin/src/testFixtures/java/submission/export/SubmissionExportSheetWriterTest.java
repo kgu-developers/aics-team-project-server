@@ -25,7 +25,7 @@ class SubmissionExportSheetWriterTest {
     private static final String[] SUBMISSION_HEADERS = {
             "팀", "팀원", "단계", "마감 시각", "상태", "현재 버전", "첫 제출", "최신 제출", "최초 제출 지각 여부",
             "최신 제출자", "재제출 열린 시각", "재제출 연 사람", "발표 순서", "완료 시각", "완료 처리자",
-            "최신 파일 수", "최신 파일 용량(byte)"};
+            "최신 파일 수", "최신 파일 용량(byte)", "내보내기 유의사항"};
     private static final String[] VERSION_HEADERS = {
             "팀", "단계", "버전", "설명", "변경 메모", "제출자", "제출 시각", "지각 여부"};
     private static final String[] CONFIRMATION_HEADERS = {"팀", "단계", "팀원", "확인한 버전", "확인 시각"};
@@ -65,6 +65,7 @@ class SubmissionExportSheetWriterTest {
             assertThat(row.getCell(9).getStringCellValue()).isEqualTo("20261234 김철수");
             assertThat(row.getCell(15).getNumericCellValue()).isEqualTo(1);
             assertThat(row.getCell(16).getNumericCellValue()).isEqualTo(1_000);
+            assertThat(row.getCell(17).getStringCellValue()).isEqualTo("현재 버전 3의 제출 이력이 없어 파일을 제외함");
         }
     }
 
@@ -73,7 +74,7 @@ class SubmissionExportSheetWriterTest {
     void write_LeavesBlankForNotSubmitted() throws Exception {
         SubmissionExportData.SubmissionRow notSubmitted = new SubmissionExportData.SubmissionRow(
                 "2팀", List.of(KIM), "발표 자료", MilestoneType.PRESENTATION, null,
-                SubmissionStatus.NOT_SUBMITTED, null, null, null, null, null, null, null, null, null, null, 0, 0L);
+                SubmissionStatus.NOT_SUBMITTED, null, null, null, null, null, null, null, null, null, null, 0, 0L, null);
 
         try (Workbook workbook = write(new SubmissionExportData(
                 List.of(notSubmitted), List.of(), List.of(), List.of(), List.of()))) {
@@ -153,6 +154,23 @@ class SubmissionExportSheetWriterTest {
     }
 
     @Test
+    @DisplayName("잘리는 경계에 이모지가 걸려도 반쪽만 남기지 않고 한 칸 앞에서 끊는다")
+    void write_TruncationDoesNotSplitSurrogatePair() throws Exception {
+        // 자르는 위치(32,762번째 글자) 바로 앞에 이모지의 앞 절반이 오도록 만든다.
+        String text = "가".repeat(32_761) + "😀" + "나".repeat(100);
+        SubmissionExportData.ArtifactRow artifact = new SubmissionExportData.ArtifactRow(
+                "1팀", "단계", 1, null, ArtifactType.TEXT, null, null, text);
+
+        try (Workbook workbook = write(new SubmissionExportData(
+                List.of(), List.of(), List.of(), List.of(artifact), List.of()))) {
+            String value = workbook.getSheet("제출 산출물").getRow(1).getCell(7).getStringCellValue();
+
+            assertThat(value).isEqualTo("가".repeat(32_761) + "…(잘림)");
+            assertThat(value.chars().noneMatch(c -> Character.isSurrogate((char) c))).isTrue();
+        }
+    }
+
+    @Test
     @DisplayName("내보낼 값이 없어도 헤더만 있는 시트 네 개가 만들어진다")
     void write_EmptyDataKeepsHeaders() throws Exception {
         try (Workbook workbook = write(SubmissionExportData.EMPTY)) {
@@ -180,7 +198,8 @@ class SubmissionExportSheetWriterTest {
         SubmissionExportData.SubmissionRow submission = new SubmissionExportData.SubmissionRow(
                 "1팀", List.of(KIM, WITHDRAWN), "최종 보고서", MilestoneType.FINAL_REPORT, due,
                 SubmissionStatus.SUBMITTED, 2, LocalDateTime.of(2026, 11, 18, 9, 0),
-                LocalDateTime.of(2026, 11, 20, 9, 0), false, KIM, null, null, null, null, null, 1, 1_000L);
+                LocalDateTime.of(2026, 11, 20, 9, 0), false, KIM, null, null, null, null, null, 1, 1_000L,
+                "현재 버전 3의 제출 이력이 없어 파일을 제외함");
         SubmissionExportData.VersionRow version = new SubmissionExportData.VersionRow(
                 "1팀", "최종 보고서", 1, "초안", null, KIM, LocalDateTime.of(2026, 11, 20, 0, 5), true);
         SubmissionExportData.ConfirmationRow confirmation = new SubmissionExportData.ConfirmationRow(

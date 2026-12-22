@@ -5,8 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -28,11 +34,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.Cookie;
 import kgu.developers.admin.config.SecurityConfig;
+import kgu.developers.admin.export.application.SectionExportFacade;
+import kgu.developers.admin.export.presentation.SectionExportAdminControllerImpl;
 import kgu.developers.admin.team.application.TeamAdminFacade;
 import kgu.developers.admin.team.presentation.TeamAdminControllerImpl;
 import kgu.developers.admin.user.application.UserAdminFacade;
@@ -46,7 +55,7 @@ import kgu.developers.globalutils.jwt.PasswordChangeRequirementChecker;
 
 @WebMvcTest
 @Import({SecurityConfig.class, JwtCookieAuthenticationFilter.class, JwtUtil.class, CorsConfig.class,
-    UserAdminControllerImpl.class, TeamAdminControllerImpl.class})
+    UserAdminControllerImpl.class, TeamAdminControllerImpl.class, SectionExportAdminControllerImpl.class})
 @TestPropertySource(properties = {
     "jwt.secret_key=local-dev-jwt-secret-key-0123456789",
     "jwt.issuer=kgudevelopers@gmail.com",
@@ -70,7 +79,7 @@ class SecurityConfigTest {
   @Autowired
   private MockMvc mockMvc;
 
-  @Autowired
+  @MockitoSpyBean
   private JwtUtil jwtUtil;
 
   @MockitoBean
@@ -78,6 +87,69 @@ class SecurityConfigTest {
 
   @MockitoBean
   private TeamAdminFacade teamAdminFacade;
+
+  @MockitoBean
+  private SectionExportFacade sectionExportFacade;
+
+  @Test
+  @DisplayName("통합 내보내기는 미인증·학생·조교 요청을 거절한다")
+  void exportRejectsUnauthenticatedAndNonAdmin() throws Exception {
+    mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL"))
+        .andExpect(status().isUnauthorized());
+    for (String role : List.of("USER", "ASSISTANT")) {
+      mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL").cookie(accessTokenCookie(role)))
+          .andExpect(status().isForbidden());
+    }
+    verifyNoInteractions(sectionExportFacade);
+  }
+
+  @Test
+  @DisplayName("관리자 통합 내보내기는 비동기 응답까지 인증을 유지한다")
+  void exportAllowsAdminAsyncResponse() throws Exception {
+    var startStreaming = new java.util.concurrent.CompletableFuture<Void>();
+    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL),
+        isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
+        .willReturn(output -> {
+          startStreaming.join();
+          output.write(new byte[] {1, 2, 3});
+        });
+    var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
+        .cookie(accessTokenCookie("ADMIN"))).andReturn();
+    startStreaming.complete(null);
+    pending.getAsyncResult();
+    mockMvc.perform(asyncDispatch(pending))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(new byte[] {1, 2, 3}));
+    var issuedAt = org.mockito.ArgumentCaptor.forClass(Long.class);
+    verify(sectionExportFacade).download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL),
+        isNull(), isNull(), eq(STUDENT_NUMBER), issuedAt.capture());
+    assertThat(issuedAt.getValue()).isPositive();
+    verify(tokenRevocationStore).isRevoked(STUDENT_NUMBER, issuedAt.getValue());
+  }
+
+  @Test
+  @DisplayName("최초 인증 후 토큰이 만료되어도 완료 디스패치에서 JWT를 재검사하지 않는다")
+  void exportCompletesWithoutRevalidatingExpiredToken() throws Exception {
+    var startStreaming = new java.util.concurrent.CompletableFuture<Void>();
+    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL),
+        isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
+        .willReturn(output -> {
+          startStreaming.join();
+          output.write(new byte[] {1, 2, 3});
+        });
+    Cookie cookie = accessTokenCookie("ADMIN");
+    var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
+        .cookie(cookie)).andReturn();
+    startStreaming.complete(null);
+    pending.getAsyncResult();
+    doThrow(new io.jsonwebtoken.ExpiredJwtException(null, null, "expired during download"))
+        .when(jwtUtil).parseAccessTokenClaims(cookie.getValue());
+
+    mockMvc.perform(asyncDispatch(pending))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(new byte[] {1, 2, 3}));
+    verify(jwtUtil, times(1)).parseAccessTokenClaims(cookie.getValue());
+  }
 
   @Test
   @DisplayName("확정 취소는 일반 사용자와 조교를 거부하고 상태 변경 경로를 호출하지 않는다")
