@@ -85,14 +85,14 @@ class ProposalExportSheetProviderTest {
     void selectedProposalExportsActualSheetsInCommonArchiveWithoutPdf(UserGlobalRole role) throws Exception {
         given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
         try (ZipInputStream zip = archive(List.of("proposal"))) {
-            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
-            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).contains("proposal");
             assertThat(zip.getNextEntry().getName()).endsWith("분반07/분반07_학기결과.xlsx");
             try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(7);
                 assertThat(workbook.getSheet("제안서목록").getRow(1).getCell(0).getStringCellValue()).isEqualTo("42");
             }
             assertThat(zip.getNextEntry().getName()).endsWith("제출원본/");
+            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
+            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).contains("proposal");
             assertThat(zip.getNextEntry()).isNull();
         }
     }
@@ -100,7 +100,6 @@ class ProposalExportSheetProviderTest {
     @Test
     void omittedIncludeExportsProposalWithOtherProviders() throws Exception {
         try (ZipInputStream zip = archive(null)) {
-            zip.getNextEntry();
             zip.getNextEntry();
             try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(8);
@@ -113,7 +112,6 @@ class ProposalExportSheetProviderTest {
     @Test
     void selectingOtherProviderDoesNotQueryProposals() throws Exception {
         try (ZipInputStream zip = archive(List.of("other"))) {
-            zip.getNextEntry();
             zip.getNextEntry();
             try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(1);

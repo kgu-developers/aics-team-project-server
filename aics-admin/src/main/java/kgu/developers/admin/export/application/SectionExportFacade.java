@@ -124,9 +124,6 @@ public class SectionExportFacade {
             List<SectionDetail> sections, List<ExportSheetProvider> selected, String professorId, Long tokenIssuedAtMillis,
             int year, SemesterType semester) throws IOException {
         try (ExportZipOutputStream zip = new ExportZipOutputStream(outputStream)) {
-            zip.putNextEntry(new ZipEntry(root + "README.txt"));
-            zip.write(readme.getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
             for (SectionDetail detail : sections) {
                 String folder = root + folderName(detail) + "/";
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
@@ -150,6 +147,9 @@ public class SectionExportFacade {
                     files.writeTo(zip, folder);
                 }
             }
+            zip.putNextEntry(new ZipEntry(root + "README.txt"));
+            zip.write(readme.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
             zip.finish();
         }
     }

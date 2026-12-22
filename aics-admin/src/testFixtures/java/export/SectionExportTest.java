@@ -299,7 +299,7 @@ class SectionExportTest {
         assertClosed(meeting);
         // 목차(End of Central Directory, PK\5\6)가 없어야 일부만 담긴 ZIP이 정상 파일로 열리지 않는다.
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
-                .contains("README.txt").doesNotContain("PK\u0005\u0006");
+                .doesNotContain("README.txt", "PK\u0005\u0006");
     }
 
     @Test
@@ -358,7 +358,6 @@ class SectionExportTest {
         exporter.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT).writeTo(output);
         assertThat(calls[0]).isEqualTo(1);
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
-            zip.getNextEntry();
             assertThat(zip.getNextEntry().getName()).endsWith("학기결과.xlsx");
             try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
@@ -366,6 +365,7 @@ class SectionExportTest {
             zip.getNextEntry();
             assertThat(zip.getNextEntry().getName()).endsWith("제출원본/팀명/제안서/원본.txt");
             assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("original");
+            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
             assertThat(zip.getNextEntry()).isNull();
         }
     }
@@ -396,6 +396,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
         assertThat(students.workbook).isNull();
+        assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
 
@@ -513,7 +514,6 @@ class SectionExportTest {
         var output = new ByteArrayOutputStream();
         facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT).writeTo(output);
         try (var zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
-            zip.getNextEntry();
             assertThat(zip.getNextEntry().getName()).endsWith("학기결과.xlsx");
             try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
@@ -530,6 +530,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
         assertThat(students.workbook).isNull();
+        assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
 
@@ -556,6 +557,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
         verifyNoInteractions(users);
+        assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
 
@@ -620,7 +622,7 @@ class SectionExportTest {
 
     private void assertIncomplete(ByteArrayOutputStream output) {
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
-                .doesNotContain("PK\u0005\u0006");
+                .doesNotContain("README.txt", "PK\u0005\u0006");
     }
 
     private List<String> entryNames(byte[] bytes) throws IOException {
@@ -661,12 +663,12 @@ class SectionExportTest {
 
     private void assertArchive(byte[] bytes, String... names) throws Exception {
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-            assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/README.txt");
-            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
-                    .contains("Provider가 제공하지 않는 제출 원본과 PDF", "분반01");
             assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/분반01/분반01_학기결과.xlsx");
             byte[] excel = zip.readAllBytes();
             assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/분반01/제출원본/");
+            assertThat(zip.getNextEntry().getName()).isEqualTo("2026-2_학기종료_데이터/README.txt");
+            assertThat(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+                    .contains("Provider가 제공하지 않는 제출 원본과 PDF", "분반01");
             assertThat(zip.getNextEntry()).isNull();
             try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(excel))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(names.length);
