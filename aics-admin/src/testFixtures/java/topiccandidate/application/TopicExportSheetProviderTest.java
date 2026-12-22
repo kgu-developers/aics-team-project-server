@@ -50,7 +50,7 @@ class TopicExportSheetProviderTest {
     private final TopicExportSheetProvider topic=new TopicExportSheetProvider(query);
     private final ExportSheetProvider other=new ExportSheetProvider() {
         public String key() { return "other"; }
-        public void write(Workbook workbook,Long sectionId) { workbook.createSheet("다른 항목"); }
+        public PreparedSheet prepareSheet(Long sectionId) { return workbook -> workbook.createSheet("다른 항목"); }
     };
     private final SectionExportFacade facade=new SectionExportFacade(sections,List.of(topic,other),Clock.systemUTC(),transactions,users,revocations);
 
@@ -79,6 +79,18 @@ class TopicExportSheetProviderTest {
             assertThat(zip.getNextEntry().getName()).endsWith("제출원본/");
             assertThat(zip.getNextEntry()).isNull();
         }
+    }
+
+    @Test void preparesTopicDataBeforeWritingWithoutFurtherQueries() throws Exception {
+        var prepared = topic.prepareSheet(7L);
+        verify(query).getBySectionId(7L);
+        clearInvocations(query);
+        given(query.getBySectionId(7L)).willThrow(new AssertionError("writing must not query"));
+        try (Workbook workbook = new XSSFWorkbook()) {
+            prepared.writeTo(workbook);
+            assertThat(workbook.getSheet("주제선정현황").getRow(1).getCell(0).getStringCellValue()).isEqualTo("1");
+        }
+        verifyNoInteractions(query);
     }
 
     @Test void httpDownloadStreamsTopicWorkbook() throws Exception {
