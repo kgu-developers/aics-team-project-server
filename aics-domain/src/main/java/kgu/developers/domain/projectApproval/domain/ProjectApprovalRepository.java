@@ -15,6 +15,8 @@ public interface ProjectApprovalRepository {
 
     List<ProjectApproval> findAllByProjectId(Long projectId);
 
+    List<ProjectApproval> findAllByProjectIdIn(List<Long> projectIds);
+
     List<ProjectApproval> findAllByProjectIdAndProposalRevision(Long projectId, long proposalRevision);
 
     ApprovalCount countApprovalsByTeamMembers(Long projectId, Long teamId, long proposalRevision);
