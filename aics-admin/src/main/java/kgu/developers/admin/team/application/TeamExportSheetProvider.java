@@ -3,7 +3,6 @@ package kgu.developers.admin.team.application;
 import kgu.developers.admin.export.application.ExportSheetProvider;
 import kgu.developers.domain.team.application.query.TeamExportQueryService;
 import lombok.RequiredArgsConstructor;
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,7 +16,8 @@ public class TeamExportSheetProvider implements ExportSheetProvider {
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
-        TeamExportSheetWriter.write(workbook, teamExportQueryService.getBySectionId(sectionId));
+    public PreparedSheet prepareSheet(Long sectionId) {
+        var teams = teamExportQueryService.getBySectionId(sectionId);
+        return workbook -> TeamExportSheetWriter.write(workbook, teams);
     }
 }

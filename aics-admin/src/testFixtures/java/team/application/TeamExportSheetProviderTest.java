@@ -77,11 +77,26 @@ class TeamExportSheetProviderTest {
     }
 
     @Test
+    void preparationReadsTeamAndMembersOnceBeforeWriting() throws Exception {
+        given(query.getBySectionId(7L)).willReturn(List.of(TeamExportSheetWriterTest.team(1,"규칙","금",
+            List.of(TeamExportSheetWriterTest.member(1,true,"01012345678")))));
+        var sheet=provider.prepareSheet(7L);
+        verify(query).getBySectionId(7L);
+        try(var workbook=new XSSFWorkbook()) {
+            sheet.writeTo(workbook);
+            assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
+            assertThat(workbook.getSheet("팀원명단").getRow(1).getCell(10).getStringCellValue())
+                .isEqualTo("01012345678");
+        }
+        verifyNoMoreInteractions(query);
+    }
+
+    @Test
     void otherSelectionDoesNotReadTeamData() throws Exception {
         owned();
         ExportSheetProvider other=new ExportSheetProvider() {
             public String key() { return "other"; }
-            public void write(org.apache.poi.ss.usermodel.Workbook book,Long id) { book.createSheet("다른항목"); }
+            public PreparedSheet prepareSheet(Long id) { return book -> book.createSheet("다른항목"); }
         };
         facade(List.of(provider,other),UserGlobalRole.ADMIN).download(2026,SemesterType.FALL,null,List.of("other"),"professor",TOKEN_ISSUED_AT)
             .writeTo(new ByteArrayOutputStream());

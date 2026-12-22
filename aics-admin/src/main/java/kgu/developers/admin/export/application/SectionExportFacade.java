@@ -132,10 +132,10 @@ public class SectionExportFacade {
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
                     workbook.setCompressTempFiles(true);
                     for (ExportSheetProvider provider : selected) {
-                        withCurrentAccess(detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester, () -> {
-                            provider.write(workbook, detail.section().getId());
-                            return null;
-                        });
+                        ExportSheetProvider.PreparedSheet sheet = withCurrentAccess(
+                                detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester,
+                                () -> provider.prepareSheet(detail.section().getId()));
+                        sheet.writeTo(workbook);
                     }
                     zip.putNextEntry(new ZipEntry(folder + folderName(detail) + "_학기결과.xlsx"));
                     workbook.write(zip);
