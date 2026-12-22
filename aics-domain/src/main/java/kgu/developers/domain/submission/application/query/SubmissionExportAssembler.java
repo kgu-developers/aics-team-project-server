@@ -30,6 +30,7 @@ final class SubmissionExportAssembler {
     private final Map<Long, List<SubmissionMemberConfirmation>> confirmations;
     private final Map<Long, SubmissionVersion> latestVersions;
     private final Map<Long, List<SubmissionArtifact>> artifacts;
+    private final Map<Long, String> notes;
 
     SubmissionExportAssembler(
             Map<String, String> names,
@@ -39,7 +40,8 @@ final class SubmissionExportAssembler {
             Map<Long, List<SubmissionVersion>> versions,
             Map<Long, List<SubmissionMemberConfirmation>> confirmations,
             Map<Long, SubmissionVersion> latestVersions,
-            Map<Long, List<SubmissionArtifact>> artifacts
+            Map<Long, List<SubmissionArtifact>> artifacts,
+            Map<Long, String> notes
     ) {
         this.names = names;
         this.requirementLabels = requirementLabels;
@@ -49,6 +51,7 @@ final class SubmissionExportAssembler {
         this.confirmations = confirmations;
         this.latestVersions = latestVersions;
         this.artifacts = artifacts;
+        this.notes = notes;
     }
 
     void assemble(
@@ -104,7 +107,8 @@ final class SubmissionExportAssembler {
                 submission == null ? null : submission.getCompletedAt(),
                 submission == null ? null : person(submission.getCompletedBy()),
                 fileCount,
-                totalSize));
+                totalSize,
+                submission == null ? null : notes.get(submission.getId())));
 
         for (SubmissionVersion version : submitted) {
             versionRows.add(new VersionRow(

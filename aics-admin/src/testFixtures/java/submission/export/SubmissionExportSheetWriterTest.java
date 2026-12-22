@@ -25,7 +25,7 @@ class SubmissionExportSheetWriterTest {
     private static final String[] SUBMISSION_HEADERS = {
             "팀", "팀원", "단계", "마감 시각", "상태", "현재 버전", "첫 제출", "최신 제출", "최초 제출 지각 여부",
             "최신 제출자", "재제출 열린 시각", "재제출 연 사람", "발표 순서", "완료 시각", "완료 처리자",
-            "최신 파일 수", "최신 파일 용량(byte)"};
+            "최신 파일 수", "최신 파일 용량(byte)", "내보내기 유의사항"};
     private static final String[] VERSION_HEADERS = {
             "팀", "단계", "버전", "설명", "변경 메모", "제출자", "제출 시각", "지각 여부"};
     private static final String[] CONFIRMATION_HEADERS = {"팀", "단계", "팀원", "확인한 버전", "확인 시각"};
@@ -65,6 +65,7 @@ class SubmissionExportSheetWriterTest {
             assertThat(row.getCell(9).getStringCellValue()).isEqualTo("20261234 김철수");
             assertThat(row.getCell(15).getNumericCellValue()).isEqualTo(1);
             assertThat(row.getCell(16).getNumericCellValue()).isEqualTo(1_000);
+            assertThat(row.getCell(17).getStringCellValue()).isEqualTo("현재 버전 3의 제출 이력이 없어 파일을 제외함");
         }
     }
 
@@ -73,7 +74,7 @@ class SubmissionExportSheetWriterTest {
     void write_LeavesBlankForNotSubmitted() throws Exception {
         SubmissionExportData.SubmissionRow notSubmitted = new SubmissionExportData.SubmissionRow(
                 "2팀", List.of(KIM), "발표 자료", MilestoneType.PRESENTATION, null,
-                SubmissionStatus.NOT_SUBMITTED, null, null, null, null, null, null, null, null, null, null, 0, 0L);
+                SubmissionStatus.NOT_SUBMITTED, null, null, null, null, null, null, null, null, null, null, 0, 0L, null);
 
         try (Workbook workbook = write(new SubmissionExportData(
                 List.of(notSubmitted), List.of(), List.of(), List.of(), List.of()))) {
@@ -197,7 +198,8 @@ class SubmissionExportSheetWriterTest {
         SubmissionExportData.SubmissionRow submission = new SubmissionExportData.SubmissionRow(
                 "1팀", List.of(KIM, WITHDRAWN), "최종 보고서", MilestoneType.FINAL_REPORT, due,
                 SubmissionStatus.SUBMITTED, 2, LocalDateTime.of(2026, 11, 18, 9, 0),
-                LocalDateTime.of(2026, 11, 20, 9, 0), false, KIM, null, null, null, null, null, 1, 1_000L);
+                LocalDateTime.of(2026, 11, 20, 9, 0), false, KIM, null, null, null, null, null, 1, 1_000L,
+                "현재 버전 3의 제출 이력이 없어 파일을 제외함");
         SubmissionExportData.VersionRow version = new SubmissionExportData.VersionRow(
                 "1팀", "최종 보고서", 1, "초안", null, KIM, LocalDateTime.of(2026, 11, 20, 0, 5), true);
         SubmissionExportData.ConfirmationRow confirmation = new SubmissionExportData.ConfirmationRow(
