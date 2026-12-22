@@ -74,8 +74,9 @@ public class SubmissionAdminControllerImpl implements SubmissionAdminController 
         @PathVariable Long submissionId,
         Authentication authentication
     ) {
+        Long tokenIssuedAtMillis = authentication.getDetails() instanceof Long issuedAt ? issuedAt : null;
         SubmissionArtifactsZipDownload download = submissionAdminFacade
-            .downloadArtifactsZip(submissionId, authentication.getName());
+            .downloadArtifactsZip(submissionId, authentication.getName(), tokenIssuedAtMillis);
         ContentDisposition contentDisposition = ContentDisposition.attachment()
             .filename(download.fileName(), StandardCharsets.UTF_8)
             .build();

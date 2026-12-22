@@ -74,12 +74,26 @@ class StudentExportSheetProviderTest {
             }
 
             @Override
-            public void write(Workbook workbook, Long sectionId) {
-                workbook.createSheet("기타");
+            public PreparedSheet prepareSheet(Long sectionId) {
+                return workbook -> workbook.createSheet("기타");
             }
         };
         facade = new SectionExportFacade(sections, List.of(new StudentExportSheetProvider(query), other),
             Clock.systemUTC(), mock(PlatformTransactionManager.class), users, revocations);
+    }
+
+    @Test
+    void preparedSheetWritesCapturedRowsWithoutAnotherQuery() throws Exception {
+        var prepared = new StudentExportSheetProvider(query).prepareSheet(7L);
+        org.mockito.Mockito.verify(query).getBySectionId(7L);
+        org.mockito.Mockito.clearInvocations(query);
+
+        try (var workbook = new XSSFWorkbook()) {
+            prepared.writeTo(workbook);
+            assertThat(workbook.getSheet("학생명단").getRow(1).getCell(3).getStringCellValue())
+                    .isEqualTo("001");
+        }
+        verifyNoInteractions(query);
     }
 
     @Test

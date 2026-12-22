@@ -3,7 +3,6 @@ package kgu.developers.admin.student.application;
 import kgu.developers.admin.export.application.ExportSheetProvider;
 import kgu.developers.domain.enrollment.application.query.StudentExportQueryService;
 import lombok.RequiredArgsConstructor;
-import org.apache.poi.ss.usermodel.Workbook;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,7 +16,8 @@ public class StudentExportSheetProvider implements ExportSheetProvider {
     }
 
     @Override
-    public void write(Workbook workbook, Long sectionId) {
-        StudentExportSheetWriter.write(workbook, studentExportQueryService.getBySectionId(sectionId));
+    public PreparedSheet prepareSheet(Long sectionId) {
+        var students = studentExportQueryService.getBySectionId(sectionId);
+        return workbook -> StudentExportSheetWriter.write(workbook, students);
     }
 }

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.AccessDeniedException;
 
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import kgu.developers.admin.submission.application.SubmissionAdminFacade;
 import kgu.developers.admin.submission.application.SubmissionArtifactsZipDownload;
 import kgu.developers.admin.submission.presentation.response.SubmissionAdminListResponse;
@@ -82,6 +83,7 @@ class SubmissionAdminFacadeTest {
     private static final Long SECTION_ID = 1L;
     private static final Long OTHER_TEAM_ID = 20L;
     private static final Long MILESTONE_ID = 5L;
+    private static final Long TOKEN_ISSUED_AT = 123456L;
     private static final String PROFESSOR = "professor1";
     private static final String OTHER_PROFESSOR = "professor2";
 
@@ -100,6 +102,7 @@ class SubmissionAdminFacadeTest {
     private ProposalSectionRepository proposalSectionRepository;
     private TeamMemberQueryService teamMemberQueryService;
     private FakeFileStorage fileStorage;
+    private TokenRevocationStore revocations;
     private SubmissionAdminFacade submissionAdminFacade;
     private Long teamId;
 
@@ -123,6 +126,9 @@ class SubmissionAdminFacadeTest {
         fileObjectRepository = new FakeFileObjectRepository();
         fileStorage = org.mockito.Mockito.spy(new FakeFileStorage());
         userRepository = new FakeUserRepository();
+        userRepository.save(User.create(PROFESSOR, "professor@kyonggi.ac.kr", "교수", "pw",
+                UserGlobalRole.ADMIN, "010-0000-0002"));
+        revocations = mock(TokenRevocationStore.class);
         userRepository.save(User.create(
                 "202412345", "member@kyonggi.ac.kr", "팀원학생", "pw", UserGlobalRole.USER, "010-0000-0001"));
         UserQueryService userQueryService = new UserQueryService(userRepository, new FakeEnrollmentRepository());
@@ -153,7 +159,8 @@ class SubmissionAdminFacadeTest {
                 midReportRepository,
                 documentFeedbackRepository,
                 proposalSectionRepository,
-                teamMemberQueryService
+                teamMemberQueryService,
+                revocations
         );
     }
 
@@ -409,7 +416,7 @@ class SubmissionAdminFacadeTest {
         ));
 
         SubmissionArtifactsZipDownload download = submissionAdminFacade
-                .downloadArtifactsZip(submission.getId(), PROFESSOR);
+                .downloadArtifactsZip(submission.getId(), PROFESSOR, TOKEN_ISSUED_AT);
 
         assertThat(download.fileName()).isEqualTo("A팀-submission.zip");
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -442,7 +449,7 @@ class SubmissionAdminFacadeTest {
         ));
 
         SubmissionArtifactsZipDownload download = submissionAdminFacade
-                .downloadArtifactsZip(submission.getId(), PROFESSOR);
+                .downloadArtifactsZip(submission.getId(), PROFESSOR, TOKEN_ISSUED_AT);
 
         List<String> entryNames = zipEntryNames(download);
         assertThat(entryNames).containsExactlyInAnyOrder("passwd", "evil.pdf");
@@ -469,7 +476,7 @@ class SubmissionAdminFacadeTest {
         ));
 
         SubmissionArtifactsZipDownload download = submissionAdminFacade
-                .downloadArtifactsZip(submission.getId(), PROFESSOR);
+                .downloadArtifactsZip(submission.getId(), PROFESSOR, TOKEN_ISSUED_AT);
 
         assertThat(zipEntryNames(download)).containsExactlyInAnyOrder("report.pdf", "report-2.pdf");
     }
@@ -499,6 +506,56 @@ class SubmissionAdminFacadeTest {
         org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).download("submissions/second");
     }
 
+    @ParameterizedTest
+    @CsvSource({"revoked", "role", "redis"})
+    void downloadArtifactsZip_AccessLossDuringFirstFilePreventsOpeningSecondFile(String change) {
+        var download = prepareTwoFileDownload();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            loseDownloadAccess(change);
+            return invocation.callRealMethod();
+        }).when(fileStorage).download("submissions/first");
+
+        assertThatThrownBy(() -> download.body().writeTo(new ByteArrayOutputStream()))
+                .isInstanceOf(change.equals("redis") ? IllegalStateException.class : AccessDeniedException.class);
+        org.mockito.Mockito.verify(fileStorage).download("submissions/first");
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).download("submissions/second");
+        org.mockito.Mockito.verify(revocations, org.mockito.Mockito.times(2))
+                .isRevoked(PROFESSOR, TOKEN_ISSUED_AT);
+        assertThat(sectionQueryService.isActiveSectionOwnedByProfessor(SECTION_ID, PROFESSOR)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"revoked", "role", "redis"})
+    void downloadArtifactsZip_AccessLossBeforeStreamingPreventsOpeningFirstFile(String change) {
+        var download = prepareTwoFileDownload();
+        loseDownloadAccess(change);
+
+        assertThatThrownBy(() -> download.body().writeTo(new ByteArrayOutputStream()))
+                .isInstanceOf(change.equals("redis") ? IllegalStateException.class : AccessDeniedException.class);
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never())
+                .download(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    private void loseDownloadAccess(String change) {
+        switch (change) {
+            case "revoked" -> given(revocations.isRevoked(PROFESSOR, TOKEN_ISSUED_AT)).willReturn(true);
+            case "role" -> userRepository.findByStudentNumber(PROFESSOR).orElseThrow()
+                    .updateGlobalRole(UserGlobalRole.USER);
+            case "redis" -> given(revocations.isRevoked(PROFESSOR, TOKEN_ISSUED_AT))
+                    .willThrow(new IllegalStateException("Redis unavailable"));
+            default -> throw new IllegalArgumentException(change);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
+    void downloadArtifactsZip_AllowsCurrentAdminRole(UserGlobalRole role) throws Exception {
+        var download = prepareTwoFileDownload();
+        userRepository.findByStudentNumber(PROFESSOR).orElseThrow().updateGlobalRole(role);
+
+        assertThat(zipEntryNames(download)).containsExactly("first.pdf", "second.pdf");
+    }
+
     private SubmissionArtifactsZipDownload prepareTwoFileDownload() {
         Submission submission = submissionRepository.save(Submission.create(teamId, MILESTONE_ID));
         SubmissionVersion version = submissionVersionRepository.save(SubmissionVersion.create(
@@ -511,7 +568,7 @@ class SubmissionAdminFacadeTest {
                     "202412345", "submissions/" + name, name + ".pdf", "application/pdf", 100L, false, null));
             submissionArtifactRepository.saveAll(List.of(SubmissionArtifact.file(version.getId(), null, file.getId())));
         }
-        return submissionAdminFacade.downloadArtifactsZip(submission.getId(), PROFESSOR);
+        return submissionAdminFacade.downloadArtifactsZip(submission.getId(), PROFESSOR, TOKEN_ISSUED_AT);
     }
 
     private List<String> zipEntryNames(SubmissionArtifactsZipDownload download) throws Exception {
@@ -533,7 +590,7 @@ class SubmissionAdminFacadeTest {
         Submission submission = submissionRepository.save(Submission.create(teamId, MILESTONE_ID));
         given(sectionQueryService.isActiveSectionOwnedByProfessor(SECTION_ID, OTHER_PROFESSOR)).willReturn(false);
 
-        assertThatThrownBy(() -> submissionAdminFacade.downloadArtifactsZip(submission.getId(), OTHER_PROFESSOR))
+        assertThatThrownBy(() -> submissionAdminFacade.downloadArtifactsZip(submission.getId(), OTHER_PROFESSOR, TOKEN_ISSUED_AT))
                 .isInstanceOf(AccessDeniedException.class);
     }
 

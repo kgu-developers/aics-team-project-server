@@ -101,7 +101,7 @@ class SectionExportTest {
         CountDownLatch release = new CountDownLatch(1);
         ExportSheetProvider blocking = new TestProvider("blocking") {
             @Override
-            public void write(Workbook workbook, Long sectionId) {
+            public PreparedSheet prepareSheet(Long sectionId) {
                 querying.countDown();
                 try {
                     if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
@@ -139,6 +139,32 @@ class SectionExportTest {
             release.countDown();
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void sheetWritingDoesNotBlockOtherExportQueries() throws Exception {
+        TestProvider writing = new TestProvider("writing") {
+            public void write(Workbook workbook, Long sectionId) {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                var executor = Executors.newSingleThreadExecutor();
+                try {
+                    var next = executor.submit(() -> facade.download(
+                            2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT));
+                    try {
+                        assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+                    } catch (Exception e) {
+                        next.cancel(true);
+                        throw new AssertionError(e);
+                    }
+                } finally {
+                    executor.shutdownNow();
+                }
+                super.write(workbook, sectionId);
+            }
+        };
+        facade = new SectionExportFacade(sections, List.of(writing), Clock.systemUTC(), transactions, users, revocations);
+        facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT)
+                .writeTo(new ByteArrayOutputStream());
     }
 
     @Test
@@ -226,9 +252,11 @@ class SectionExportTest {
     void closesWorkbookWhenProviderFails() {
         ExportSheetProvider failure = new ExportSheetProvider() {
             public String key() { return "failure"; }
-            public void write(Workbook workbook, Long sectionId) {
-                meeting.write(workbook, sectionId);
-                throw new IllegalStateException("provider failure");
+            public PreparedSheet prepareSheet(Long sectionId) {
+                return workbook -> {
+                    meeting.prepareSheet(sectionId).writeTo(workbook);
+                    throw new IllegalStateException("provider failure");
+                };
             }
         };
         SectionExportFacade failing = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC(), transactions, users, revocations);
@@ -442,10 +470,14 @@ class SectionExportTest {
             return List.of(section(1L));
         });
         TestProvider checking = new TestProvider("checking") {
-            public void write(Workbook workbook, Long sectionId) {
+            public PreparedSheet prepareSheet(Long sectionId) {
                 assertReadTransaction();
                 assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(2);
-                super.write(workbook, sectionId);
+                var prepared = super.prepareSheet(sectionId);
+                return workbook -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    prepared.writeTo(workbook);
+                };
             }
             public PreparedFiles prepareFiles(Long sectionId) {
                 assertReadTransaction();
@@ -640,6 +672,9 @@ class SectionExportTest {
 
         TestProvider(String key) { this.key = key; }
         public String key() { return key; }
+        public PreparedSheet prepareSheet(Long sectionId) {
+            return workbook -> write(workbook, sectionId);
+        }
         public void write(Workbook workbook, Long sectionId) {
             this.workbook = workbook;
             Sheet sheet = workbook.createSheet(key);
