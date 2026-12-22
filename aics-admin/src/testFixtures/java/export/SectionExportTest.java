@@ -201,6 +201,32 @@ class SectionExportTest {
     }
 
     @Test
+    void sheetWritingDoesNotBlockOtherExportQueries() throws Exception {
+        TestProvider writing = new TestProvider("writing") {
+            public void write(Workbook workbook, Long sectionId) {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                var executor = Executors.newSingleThreadExecutor();
+                try {
+                    var next = executor.submit(() -> facade.download(
+                            2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT));
+                    try {
+                        assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+                    } catch (Exception e) {
+                        next.cancel(true);
+                        throw new AssertionError(e);
+                    }
+                } finally {
+                    executor.shutdownNow();
+                }
+                super.write(workbook, sectionId);
+            }
+        };
+        facade = new SectionExportFacade(sections, List.of(writing), Clock.systemUTC(), transactions, users, revocations);
+        facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT)
+                .writeTo(new ByteArrayOutputStream());
+    }
+
+    @Test
     void fileTransferDoesNotBlockOtherExportQueries() throws Exception {
         TestProvider files = new TestProvider("files") {
             @Override
