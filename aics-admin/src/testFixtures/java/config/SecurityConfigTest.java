@@ -3,6 +3,9 @@ package config;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.doThrow;
@@ -114,10 +117,14 @@ class SecurityConfigTest {
     var users = new UserQueryService(org.mockito.Mockito.mock(UserRepository.class),
         org.mockito.Mockito.mock(EnrollmentRepository.class));
     var loginRole = users.getUserRole(User.builder().globalRole(globalRole).build());
-    given(sectionExportFacade.download(2026, kgu.developers.domain.course.domain.SemesterType.FALL, null, null, STUDENT_NUMBER))
+    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL), isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
         .willReturn(output -> output.write(new byte[] {1, 2, 3}));
+    Cookie cookie = accessTokenCookie(loginRole.name());
+    Long issuedAt = jwtUtil.parseAccessTokenClaims(cookie.getValue()).get(JwtUtil.ISSUED_AT_MILLIS, Long.class);
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
-        .cookie(accessTokenCookie(loginRole.name()))).andReturn();
+        .cookie(cookie)).andReturn();
+    verify(sectionExportFacade).download(2026, kgu.developers.domain.course.domain.SemesterType.FALL,
+        null, null, STUDENT_NUMBER, issuedAt);
     mockMvc.perform(asyncDispatch(pending))
         .andExpect(status().isOk())
         .andExpect(content().bytes(new byte[] {1, 2, 3}));
@@ -126,7 +133,7 @@ class SecurityConfigTest {
   @Test
   @DisplayName("최초 인증 후 토큰이 만료되어도 완료 디스패치에서 JWT를 재검사하지 않는다")
   void exportCompletesWithoutRevalidatingExpiredToken() throws Exception {
-    given(sectionExportFacade.download(2026, kgu.developers.domain.course.domain.SemesterType.FALL, null, null, STUDENT_NUMBER))
+    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL), isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
         .willReturn(output -> output.write(new byte[] {1, 2, 3}));
     Cookie cookie = accessTokenCookie("ADMIN");
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
