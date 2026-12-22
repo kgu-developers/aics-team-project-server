@@ -68,7 +68,7 @@ class SectionExportTest {
     private final SectionQueryService sections = mock(SectionQueryService.class);
     private final TestProvider meeting = new TestProvider("meeting");
     private final TestProvider students = new TestProvider("students");
-    private final List<TransactionDefinition> transactionDefinitions = new java.util.ArrayList<>();
+    private final List<TransactionDefinition> transactionDefinitions = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AbstractPlatformTransactionManager transactions = new AbstractPlatformTransactionManager() {
         protected Object doGetTransaction() { return new Object(); }
         protected void doBegin(Object transaction, TransactionDefinition definition) {
@@ -96,8 +96,8 @@ class SectionExportTest {
     }
 
     @Test
-    void serializesQueriesAndReleasesLimitWhenProviderFails() throws Exception {
-        CountDownLatch querying = new CountDownLatch(1);
+    void limitsQueriesAndReleasesPermitsAfterFailureAndInterruption() throws Exception {
+        CountDownLatch querying = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         ExportSheetProvider blocking = new TestProvider("blocking") {
             @Override
@@ -114,14 +114,32 @@ class SectionExportTest {
         };
         SectionExportFacade exporter = new SectionExportFacade(sections, List.of(blocking), Clock.systemUTC(), transactions, users, revocations);
         var body = exporter.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT);
-        var executor = Executors.newFixedThreadPool(2);
+        var executor = Executors.newFixedThreadPool(3);
         try {
             var first = executor.submit(() -> {
                 assertThatThrownBy(() -> body.writeTo(new ByteArrayOutputStream()))
                         .isInstanceOf(IllegalStateException.class).hasMessage("provider failure");
             });
+            var second = executor.submit(() -> {
+                assertThatThrownBy(() -> body.writeTo(new ByteArrayOutputStream()))
+                        .isInstanceOf(IllegalStateException.class).hasMessage("provider failure");
+            });
             try {
                 assertThat(querying.await(5, TimeUnit.SECONDS)).isTrue();
+                CountDownLatch waiting = new CountDownLatch(1);
+                CountDownLatch interrupted = new CountDownLatch(1);
+                var cancelled = executor.submit(() -> {
+                    waiting.countDown();
+                    try {
+                        exporter.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT);
+                        throw new AssertionError("조회 제한을 초과함");
+                    } catch (java.util.concurrent.CancellationException e) {
+                        if (Thread.currentThread().isInterrupted()) interrupted.countDown();
+                    }
+                });
+                assertThat(waiting.await(5, TimeUnit.SECONDS)).isTrue();
+                cancelled.cancel(true);
+                assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
                 CountDownLatch started = new CountDownLatch(1);
                 var next = executor.submit(() -> {
                     started.countDown();
@@ -131,6 +149,7 @@ class SectionExportTest {
                 assertThatThrownBy(() -> next.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
                 release.countDown();
                 first.get(5, TimeUnit.SECONDS);
+                second.get(5, TimeUnit.SECONDS);
                 assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
             } finally {
                 release.countDown();
@@ -138,6 +157,46 @@ class SectionExportTest {
         } finally {
             release.countDown();
             executor.shutdownNow();
+            assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void sheetWritingDoesNotHoldTransactionsOrQueryPermits() throws Exception {
+        CountDownLatch writing = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        TestProvider slow = new TestProvider("slow") {
+            public PreparedSheet prepareSheet(Long sectionId) {
+                assertReadTransaction();
+                return workbook -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    writing.countDown();
+                    try {
+                        if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                    workbook.createSheet("slow");
+                };
+            }
+        };
+        var exporter = new SectionExportFacade(sections, List.of(slow), Clock.systemUTC(), transactions, users, revocations);
+        var body = exporter.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT);
+        var executor = Executors.newFixedThreadPool(3);
+        try {
+            var first = executor.submit(() -> { body.writeTo(new ByteArrayOutputStream()); return null; });
+            var second = executor.submit(() -> { body.writeTo(new ByteArrayOutputStream()); return null; });
+            assertThat(writing.await(5, TimeUnit.SECONDS)).isTrue();
+            var next = executor.submit(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT));
+            assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
+            release.countDown();
+            first.get(5, TimeUnit.SECONDS);
+            second.get(5, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         }
     }
 
@@ -254,7 +313,7 @@ class SectionExportTest {
             public String key() { return "failure"; }
             public PreparedSheet prepareSheet(Long sectionId) {
                 return workbook -> {
-                    meeting.prepareSheet(sectionId).writeTo(workbook);
+                    meeting.write(workbook, sectionId);
                     throw new IllegalStateException("provider failure");
                 };
             }
@@ -266,7 +325,7 @@ class SectionExportTest {
         assertClosed(meeting);
         // 목차(End of Central Directory, PK\5\6)가 없어야 일부만 담긴 ZIP이 정상 파일로 열리지 않는다.
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
-                .doesNotContain("README.txt").doesNotContain("PK\u0005\u0006");
+                .doesNotContain("README.txt", "PK\u0005\u0006");
     }
 
     @Test
@@ -363,6 +422,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
         assertThat(students.workbook).isNull();
+        assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
 
@@ -473,10 +533,10 @@ class SectionExportTest {
             public PreparedSheet prepareSheet(Long sectionId) {
                 assertReadTransaction();
                 assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(2);
-                var prepared = super.prepareSheet(sectionId);
                 return workbook -> {
                     assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-                    prepared.writeTo(workbook);
+                    assertThat(TransactionSynchronizationManager.isSynchronizationActive()).isFalse();
+                    super.write(workbook, sectionId);
                 };
             }
             public PreparedFiles prepareFiles(Long sectionId) {
@@ -497,9 +557,12 @@ class SectionExportTest {
         given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
         var output = new ByteArrayOutputStream();
         facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT).writeTo(output);
-        assertThat(entryNames(output.toByteArray())).anyMatch(name -> name.endsWith("학기결과.xlsx"));
-        assertThat(meeting.workbook).isNotNull();
-        assertThat(students.workbook).isNotNull();
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
+            assertThat(zip.getNextEntry().getName()).endsWith("학기결과.xlsx");
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
+                assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
+            }
+        }
     }
 
     @Test
@@ -511,6 +574,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
         assertThat(students.workbook).isNull();
+        assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
 
@@ -537,6 +601,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
         verifyNoInteractions(users);
+        assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
 
@@ -579,6 +644,7 @@ class SectionExportTest {
         assertThat(transactionDefinitions).isEmpty();
         assertThat(meeting.workbook).isNull();
         verifyNoInteractions(users);
+        assertThat(output.size()).isZero();
         assertIncomplete(output);
     }
 
