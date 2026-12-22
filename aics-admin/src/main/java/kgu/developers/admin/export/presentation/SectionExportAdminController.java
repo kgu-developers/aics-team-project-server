@@ -20,6 +20,8 @@ public interface SectionExportAdminController {
     @Operation(summary = "분반 데이터 통합 다운로드 API", description = """
         담당 교수가 선택한 항목의 데이터를 ZIP으로 내려받는다.
         include를 생략하거나 빈 값으로 보내면 등록된 모든 항목을 포함한다.
+        proposal: 제안서 목록·본문·데이터 구성·화면 구성·외부 링크·작성 현황·팀원 동의 엑셀 시트.
+        활성 프로젝트가 중복된 팀은 최소 ID만 내보내며, 제안서목록의 내보내기 유의사항에 중복 건수와 나머지 제안서·승인 이력 제외를 표시한다.
         topic: 현재 유효한 주제 후보·투표·선정 현황·현재 제안서 리비전의 팀원 동의를 엑셀로 제공한다.
         활성 프로젝트가 중복된 팀은 최소 ID를 기준으로 주제·승인 상태를 내보내며, 주제선정현황의 내보내기 유의사항에 중복 건수와 나머지 주제 선정·승인 이력 제외를 표시한다.
         취소·삭제된 기록과 탈퇴 팀원의 투표, 과거 리비전 동의는 제외한다.
@@ -36,7 +38,7 @@ public interface SectionExportAdminController {
         @Parameter(description = "학기: SPRING, SUMMER, FALL, WINTER") @RequestParam SemesterType semester,
         @Parameter(description = "분반 ID 목록. 미지정 시 해당 학기 담당 분반 전체")
         @RequestParam(required = false) List<Long> sectionIds,
-        @Parameter(description = "내보낼 항목 key 목록. topic=주제 후보·투표·팀원 동의 엑셀. 미지정 시 전체")
+        @Parameter(description = "내보낼 항목 key 목록. proposal=제안서 엑셀, topic=주제 후보·투표·팀원 동의 엑셀. 미지정 시 전체")
         @RequestParam(required = false) List<String> include,
         Authentication authentication
     );

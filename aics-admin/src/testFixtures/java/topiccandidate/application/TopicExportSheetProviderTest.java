@@ -70,13 +70,13 @@ class TopicExportSheetProviderTest {
     void selectedTopicAddsFourActualSheetsAndNoFiles(UserGlobalRole role) throws Exception {
         given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
         try(var zip=archive(List.of("topic"))) {
-            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
             assertThat(zip.getNextEntry().getName()).endsWith("분반07_학기결과.xlsx");
             try(Workbook workbook=new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(4);
                 assertThat(workbook.getSheet("주제선정현황").getRow(1).getCell(0).getStringCellValue()).isEqualTo("1");
             }
             assertThat(zip.getNextEntry().getName()).endsWith("제출원본/");
+            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
             assertThat(zip.getNextEntry()).isNull();
         }
     }
@@ -103,7 +103,7 @@ class TopicExportSheetProviderTest {
         verify(revocations,times(2)).isRevoked("professor",TOKEN_ISSUED_AT);
         verify(users,times(2)).getUserByStudentNumber("professor");
         try(var zip=new ZipInputStream(new ByteArrayInputStream(response.getContentAsByteArray()))) {
-            zip.getNextEntry();zip.getNextEntry();
+            assertThat(zip.getNextEntry().getName()).endsWith("분반07_학기결과.xlsx");
             try(Workbook workbook=new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(4);
             }
@@ -112,7 +112,7 @@ class TopicExportSheetProviderTest {
 
     @Test void omittedIncludeCombinesTopicWithOtherProviders() throws Exception {
         try(var zip=archive(null)) {
-            zip.getNextEntry();zip.getNextEntry();
+            assertThat(zip.getNextEntry().getName()).endsWith("분반07_학기결과.xlsx");
             try(Workbook workbook=new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(5);
                 assertThat(workbook.getSheet("다른 항목")).isNotNull();

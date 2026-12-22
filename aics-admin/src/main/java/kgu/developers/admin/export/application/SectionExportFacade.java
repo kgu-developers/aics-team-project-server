@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -42,8 +42,8 @@ public class SectionExportFacade {
     private final UserQueryService userQueryService;
     private final TokenRevocationStore tokenRevocationStore;
     private final TransactionTemplate providerTransaction;
-    // 공유 DB 풀을 보호하되 파일 전송 중에는 다른 내보내기의 조회를 허용한다.
-    private final ReentrantLock queryLock = new ReentrantLock(true);
+    // 인스턴스별 공유 DB 풀(5개)에서 내보내기 조회는 최대 2개만 사용한다.
+    private final Semaphore queryPermits = new Semaphore(2, true);
     private final Map<String, ExportSheetProvider> providers = new TreeMap<>();
 
     public SectionExportFacade(SectionQueryService sectionQueryService, List<ExportSheetProvider> providers, Clock serviceClock,
@@ -124,9 +124,6 @@ public class SectionExportFacade {
             List<SectionDetail> sections, List<ExportSheetProvider> selected, String professorId, Long tokenIssuedAtMillis,
             int year, SemesterType semester) throws IOException {
         try (ExportZipOutputStream zip = new ExportZipOutputStream(outputStream)) {
-            zip.putNextEntry(new ZipEntry(root + "README.txt"));
-            zip.write(readme.getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
             for (SectionDetail detail : sections) {
                 String folder = root + folderName(detail) + "/";
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
@@ -150,6 +147,9 @@ public class SectionExportFacade {
                     files.writeTo(zip, folder);
                 }
             }
+            zip.putNextEntry(new ZipEntry(root + "README.txt"));
+            zip.write(readme.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
             zip.finish();
         }
     }
@@ -177,7 +177,7 @@ public class SectionExportFacade {
 
     private <T> T withQueryLimit(Supplier<T> action) {
         try {
-            queryLock.lockInterruptibly();
+            queryPermits.acquire();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CancellationException("내보내기 조회 대기가 중단되었습니다.");
@@ -185,7 +185,7 @@ public class SectionExportFacade {
         try {
             return action.get();
         } finally {
-            queryLock.unlock();
+            queryPermits.release();
         }
     }
 }
