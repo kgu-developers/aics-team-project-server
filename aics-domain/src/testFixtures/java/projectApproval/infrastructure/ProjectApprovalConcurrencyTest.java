@@ -70,6 +70,9 @@ class ProjectApprovalConcurrencyTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private ProjectApprovalRepository projectApprovalRepository;
+
     @BeforeEach
     void setUp() {
         jpaProjectApprovalRepository.deleteAll();
@@ -84,6 +87,22 @@ class ProjectApprovalConcurrencyTest {
     @AfterEach
     void tearDown() {
         jpaProjectApprovalRepository.deleteAll();
+    }
+
+    @Test
+    void batchQueryIncludesOnlyRequestedProjectsAndActiveApprovals() {
+        var active = ProjectApprovalJpaEntity.builder().projectId(1L).userId("active")
+            .approvedAt(LocalDateTime.now()).proposalRevision(3).build();
+        var deleted = ProjectApprovalJpaEntity.builder().projectId(1L).userId("deleted")
+            .approvedAt(LocalDateTime.now()).proposalRevision(3).build();
+        deleted.setDeletedAt(LocalDateTime.now());
+        var otherProject = ProjectApprovalJpaEntity.builder().projectId(2L).userId("other")
+            .approvedAt(LocalDateTime.now()).proposalRevision(3).build();
+        jpaProjectApprovalRepository.saveAllAndFlush(List.of(active, deleted, otherProject));
+
+        assertThat(projectApprovalRepository.findAllByProjectIdIn(List.of(1L)))
+            .extracting(value -> value.getUserId()).containsExactly("active");
+        assertThat(projectApprovalRepository.findAllByProjectIdIn(List.of())).isEmpty();
     }
 
     @Test

@@ -38,7 +38,9 @@ public record SubmissionExportData(
             LocalDateTime completedAt,
             SectionArtifactMember completedBy,
             int fileCount,
-            long totalFileSize
+            long totalFileSize,
+            // 내보낸 데이터를 그대로 믿으면 안 되는 사정(제출 이력 불일치, 중복 제출 건)을 적는다. 없으면 null.
+            String note
     ) {
     }
 

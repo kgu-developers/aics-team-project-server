@@ -86,7 +86,10 @@ public class JwtCookieAuthenticationFilter extends OncePerRequestFilter {
 			? List.of()
 			: List.of(new SimpleGrantedAuthority("ROLE_" + role));
 
-		return new UsernamePasswordAuthenticationToken(claims.getSubject(), null, authorities);
+		var authentication = new UsernamePasswordAuthenticationToken(claims.getSubject(), null, authorities);
+		// 장기 실행 작업이 자연 만료와 명시적 철회를 구분할 때 원래 발급 시각을 사용한다.
+		authentication.setDetails(claims.get(ISSUED_AT_MILLIS, Long.class));
+		return authentication;
 	}
 
 	private String accessToken(HttpServletRequest request) {

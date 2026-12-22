@@ -82,7 +82,9 @@ public class SubmissionExportQueryService {
         Set<Long> teamIdSet = new HashSet<>();
         teams.forEach(team -> teamIdSet.add(team.getId()));
 
-        Map<Long, Map<Long, Submission>> submissions = submissionsByMilestoneAndTeam(milestones, teamIdSet);
+        // 제출 건별 유의사항(중복 제출 건, 제출 이력 불일치). 제출 현황 시트의 마지막 열로 나간다.
+        Map<Long, String> notes = new HashMap<>();
+        Map<Long, Map<Long, Submission>> submissions = submissionsByMilestoneAndTeam(milestones, teamIdSet, notes);
         List<Long> submissionIds = submissions.values().stream()
                 .flatMap(byTeam -> byTeam.values().stream())
                 .map(Submission::getId)
@@ -95,13 +97,13 @@ public class SubmissionExportQueryService {
         Map<String, String> names = namesOf(teamMembers, submissions, versions, confirmations);
         Map<Long, List<SectionArtifactMember>> members = membersByTeam(teamMembers, names);
 
-        Map<Long, SubmissionVersion> latestVersions = latestVersionBySubmission(submissions, versions);
+        Map<Long, SubmissionVersion> latestVersions = latestVersionBySubmission(submissions, versions, notes);
         Map<Long, List<SubmissionArtifact>> artifacts = artifactsByVersion(latestVersions);
         Map<Long, FileObject> files = filesById(artifacts);
         Map<Long, String> requirementLabels = requirementLabels(milestones);
 
         SubmissionExportAssembler assembler = new SubmissionExportAssembler(
-                names, requirementLabels, files, submissions, versions, confirmations, latestVersions, artifacts);
+                names, requirementLabels, files, submissions, versions, confirmations, latestVersions, artifacts, notes);
 
         List<SubmissionRow> submissionRows = new ArrayList<>();
         List<VersionRow> versionRows = new ArrayList<>();
@@ -126,15 +128,31 @@ public class SubmissionExportQueryService {
 
     private Map<Long, Map<Long, Submission>> submissionsByMilestoneAndTeam(
             List<Milestone> milestones,
-            Set<Long> teamIds
+            Set<Long> teamIds,
+            Map<Long, String> notes
     ) {
         Map<Long, Map<Long, Submission>> submissions = new HashMap<>();
         for (Milestone milestone : milestones) {
-            submissions.put(milestone.getId(), submissionRepository.findAllByMilestoneId(milestone.getId()).stream()
+            Map<Long, List<Submission>> byTeam = submissionRepository.findAllByMilestoneId(milestone.getId()).stream()
                     .filter(submission -> teamIds.contains(submission.getTeamId()))
-                    .collect(toMap(Submission::getTeamId, identity(), (first, ignored) -> first)));
+                    .collect(groupingBy(Submission::getTeamId));
+            Map<Long, Submission> chosen = new HashMap<>();
+            byTeam.forEach((teamId, list) -> {
+                // 같은 팀·단계에 제출 건이 둘 이상이면 ID가 가장 작은 건을 고정해서 내보내고, 나머지가 있었다는 사실을 남긴다.
+                Submission first = list.stream().min(Comparator.comparing(Submission::getId)).orElseThrow();
+                chosen.put(teamId, first);
+                if (list.size() > 1) {
+                    addNote(notes, first.getId(), "같은 팀·단계에 제출 건이 " + list.size() + "건이라 ID "
+                            + first.getId() + "만 내보냄(나머지 " + (list.size() - 1) + "건 제외)");
+                }
+            });
+            submissions.put(milestone.getId(), chosen);
         }
         return submissions;
+    }
+
+    private static void addNote(Map<Long, String> notes, Long submissionId, String text) {
+        notes.merge(submissionId, text, (existing, added) -> existing + " / " + added);
     }
 
     private Map<Long, List<SubmissionVersion>> versionsBySubmission(List<Long> submissionIds) {
@@ -193,17 +211,21 @@ public class SubmissionExportQueryService {
 
     private Map<Long, SubmissionVersion> latestVersionBySubmission(
             Map<Long, Map<Long, Submission>> submissions,
-            Map<Long, List<SubmissionVersion>> versions
+            Map<Long, List<SubmissionVersion>> versions,
+            Map<Long, String> notes
     ) {
         Map<Long, SubmissionVersion> latest = new HashMap<>();
         submissions.values().forEach(byTeam -> byTeam.values().forEach(submission -> {
             List<SubmissionVersion> list = versions.getOrDefault(submission.getId(), List.of());
-            list.stream()
+            Optional<SubmissionVersion> current = list.stream()
                     .filter(version -> version.getVersion() == submission.getCurrentVersion())
-                    .findFirst()
-                    .or(() -> list.isEmpty() ? Optional.empty()
-                            : Optional.of(list.get(list.size() - 1)))
-                    .ifPresent(version -> latest.put(submission.getId(), version));
+                    .findFirst();
+            current.ifPresent(version -> latest.put(submission.getId(), version));
+            // 현재 버전의 제출 이력이 없으면 이전 버전 파일을 최신으로 내보내지 않고, 불일치를 알린다.
+            if (current.isEmpty() && submission.getCurrentVersion() > 0) {
+                addNote(notes, submission.getId(), "현재 버전 " + submission.getCurrentVersion()
+                        + "의 제출 이력이 없어 파일을 제외함");
+            }
         }));
         return latest;
     }

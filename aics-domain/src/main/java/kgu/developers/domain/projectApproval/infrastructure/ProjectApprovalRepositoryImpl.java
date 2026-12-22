@@ -70,6 +70,16 @@ public class ProjectApprovalRepositoryImpl implements ProjectApprovalRepository 
     }
 
     @Override
+    public List<ProjectApproval> findAllByProjectIdIn(List<Long> projectIds) {
+        if (projectIds.isEmpty()) {
+            return List.of();
+        }
+        return jpaProjectApprovalRepository.findAllByProjectIdInAndDeletedAtIsNull(projectIds).stream()
+            .map(ProjectApprovalJpaEntity::toDomain)
+            .toList();
+    }
+
+    @Override
     public List<ProjectApproval> findAllByProjectIdAndProposalRevision(Long projectId, long proposalRevision) {
         return jpaProjectApprovalRepository
             .findAllByProjectIdAndProposalRevisionAndDeletedAtIsNullOrderByUserIdAsc(projectId, proposalRevision)
