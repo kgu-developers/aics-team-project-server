@@ -626,6 +626,7 @@ class SectionExportTest {
         assertThat(transactionDefinitions).isEmpty();
         assertThat(meeting.workbook).isNull();
         verifyNoInteractions(users);
+        assertThat(output.size()).isZero();
         assertIncomplete(output);
     }
 

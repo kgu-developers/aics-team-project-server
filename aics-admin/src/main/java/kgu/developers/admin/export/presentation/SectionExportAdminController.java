@@ -19,6 +19,11 @@ public interface SectionExportAdminController {
 
     @Operation(summary = "분반 데이터 통합 다운로드 API", description = """
         담당 교수가 선택한 항목의 데이터를 ZIP으로 내려받는다.
+        team은 팀현황·팀원명단을 포함하며, 연락처 공개 기간과 관계없이 이메일·전화번호를 제공한다.
+        현재 팀 소속 레코드를 기준으로 하며, 탈퇴 회원도 남아 있는 이름·전공·이메일·전화번호를 그대로 출력하고 회원 상태를 '탈퇴'로 표시한다.
+        회원 정보가 없어도 팀원 행과 학번은 유지하며, 이름·전공·이메일·전화번호는 빈칸, 회원 상태는 '회원 정보 없음'으로 표시한다.
+        수강 정보가 없어도 팀원 행은 유지하며, 학년은 빈칸, 수강 역할·수강 상태는 '수강 정보 없음'으로 표시한다.
+        수강 정보가 남아 있으면 학년·역할·상태(WITHDRAWN 포함)를 그대로 출력한다.
         include를 생략하거나 빈 값으로 보내면 등록된 모든 항목을 포함한다.
         proposal: 제안서 목록·본문·데이터 구성·화면 구성·외부 링크·작성 현황·팀원 동의 엑셀 시트.
         활성 프로젝트가 중복된 팀은 최소 ID만 내보내며, 제안서목록의 내보내기 유의사항에 중복 건수와 나머지 제안서·승인 이력 제외를 표시한다.
@@ -38,7 +43,7 @@ public interface SectionExportAdminController {
         @Parameter(description = "학기: SPRING, SUMMER, FALL, WINTER") @RequestParam SemesterType semester,
         @Parameter(description = "분반 ID 목록. 미지정 시 해당 학기 담당 분반 전체")
         @RequestParam(required = false) List<Long> sectionIds,
-        @Parameter(description = "내보낼 항목 key 목록. proposal=제안서 엑셀, topic=주제 후보·투표·팀원 동의 엑셀. 미지정 시 전체")
+        @Parameter(description = "내보낼 항목 key 목록. proposal=제안서 엑셀, topic=주제 후보·투표·팀원 동의 엑셀, team=팀·팀원 엑셀. 미지정 시 전체")
         @RequestParam(required = false) List<String> include,
         Authentication authentication
     );
