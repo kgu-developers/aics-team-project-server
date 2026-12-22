@@ -3,9 +3,9 @@ package kgu.developers.admin.export.application;
 import java.io.OutputStream;
 import java.util.zip.ZipOutputStream;
 
-class ExportZipOutputStream extends ZipOutputStream {
+public class ExportZipOutputStream extends ZipOutputStream {
 
-    ExportZipOutputStream(OutputStream output) {
+    public ExportZipOutputStream(OutputStream output) {
         super(output);
     }
 

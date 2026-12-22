@@ -9,12 +9,12 @@ public interface ExportSheetProvider {
 
     String key();  // include= 에 쓰는 이름 (예: "meeting")
 
-    // 담당권 확인과 같은 트랜잭션에서 데이터를 확정한다. 반환 작업에서는 DB를 조회하지 않는다.
+    // 권한 확인과 같은 트랜잭션에서 DTO를 확정한다. 반환 작업에서는 DB를 조회하지 않는다.
     PreparedSheet prepareSheet(Long sectionId);
 
     @FunctionalInterface
     interface PreparedSheet {
-        // 트랜잭션과 공통 조회 락 밖에서 행을 작성하며 Workbook 자체는 닫지 않는다.
+        // 트랜잭션과 조회 제한 밖에서 행을 작성하며 Workbook 자체는 닫지 않는다.
         void writeTo(Workbook workbook);
     }
 

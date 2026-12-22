@@ -117,27 +117,41 @@ class SecurityConfigTest {
     var users = new UserQueryService(org.mockito.Mockito.mock(UserRepository.class),
         org.mockito.Mockito.mock(EnrollmentRepository.class));
     var loginRole = users.getUserRole(User.builder().globalRole(globalRole).build());
-    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL), isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
-        .willReturn(output -> output.write(new byte[] {1, 2, 3}));
-    Cookie cookie = accessTokenCookie(loginRole.name());
-    Long issuedAt = jwtUtil.parseAccessTokenClaims(cookie.getValue()).get(JwtUtil.ISSUED_AT_MILLIS, Long.class);
+    var startStreaming = new java.util.concurrent.CompletableFuture<Void>();
+    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL),
+        isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
+        .willReturn(output -> {
+          startStreaming.join();
+          output.write(new byte[] {1, 2, 3});
+        });
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
-        .cookie(cookie)).andReturn();
-    verify(sectionExportFacade).download(2026, kgu.developers.domain.course.domain.SemesterType.FALL,
-        null, null, STUDENT_NUMBER, issuedAt);
+        .cookie(accessTokenCookie(loginRole.name()))).andReturn();
+    startStreaming.complete(null);
+    pending.getAsyncResult();
     mockMvc.perform(asyncDispatch(pending))
         .andExpect(status().isOk())
         .andExpect(content().bytes(new byte[] {1, 2, 3}));
+    var issuedAt = org.mockito.ArgumentCaptor.forClass(Long.class);
+    verify(sectionExportFacade).download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL),
+        isNull(), isNull(), eq(STUDENT_NUMBER), issuedAt.capture());
+    assertThat(issuedAt.getValue()).isPositive();
+    verify(tokenRevocationStore).isRevoked(STUDENT_NUMBER, issuedAt.getValue());
   }
 
   @Test
   @DisplayName("최초 인증 후 토큰이 만료되어도 완료 디스패치에서 JWT를 재검사하지 않는다")
   void exportCompletesWithoutRevalidatingExpiredToken() throws Exception {
-    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL), isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
-        .willReturn(output -> output.write(new byte[] {1, 2, 3}));
+    var startStreaming = new java.util.concurrent.CompletableFuture<Void>();
+    given(sectionExportFacade.download(eq(2026), eq(kgu.developers.domain.course.domain.SemesterType.FALL),
+        isNull(), isNull(), eq(STUDENT_NUMBER), anyLong()))
+        .willReturn(output -> {
+          startStreaming.join();
+          output.write(new byte[] {1, 2, 3});
+        });
     Cookie cookie = accessTokenCookie("ADMIN");
     var pending = mockMvc.perform(get("/api/v1/admin/exports?year=2026&semester=FALL")
         .cookie(cookie)).andReturn();
+    startStreaming.complete(null);
     pending.getAsyncResult();
     doThrow(new io.jsonwebtoken.ExpiredJwtException(null, null, "expired during download"))
         .when(jwtUtil).parseAccessTokenClaims(cookie.getValue());

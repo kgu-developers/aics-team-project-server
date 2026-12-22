@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
@@ -22,7 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import kgu.developers.domain.milestone.domain.MilestoneStatus;
+import kgu.developers.domain.auth.domain.LoginRole;
+import kgu.developers.globalutils.jwt.TokenRevocationStore;
 
+import kgu.developers.admin.export.application.ExportZipOutputStream;
 import kgu.developers.admin.submission.presentation.response.SubmissionAdminListResponse;
 import kgu.developers.admin.submission.presentation.response.SubmissionAdminResponse;
 import kgu.developers.admin.submission.presentation.response.SubmissionArtifactAdminResponse;
@@ -85,6 +87,7 @@ public class SubmissionAdminFacade {
     private final DocumentFeedbackRepository documentFeedbackRepository;
     private final ProposalSectionRepository proposalSectionRepository;
     private final TeamMemberQueryService teamMemberQueryService;
+    private final TokenRevocationStore tokenRevocationStore;
 
     // 팀은 그 마일스톤을 아직 한 번도 조회 안 했으면 Submission 행 자체가 없다(lazy get-or-create).
     // 그대로 findAllByMilestoneId만 쓰면 그런 팀이 목록에서 통째로 빠지므로, 분반의 팀 전체를
@@ -348,9 +351,9 @@ public class SubmissionAdminFacade {
     }
 
     // 화면의 "일괄 다운로드"는 팀별 최신 제출 기준이라 버전을 따로 안 받고 currentVersion을 쓴다.
-    // FileObject 조회까지 트랜잭션 안에서 전부 끝내 확정 목록으로 만든 뒤, 실제 S3 다운로드는
-    // 트랜잭션 밖(응답 스트리밍 시점)에서 fileStorage만 호출하도록 분리했다.
-    public SubmissionArtifactsZipDownload downloadArtifactsZip(Long submissionId, String professorId) {
+    // FileObject 목록은 트랜잭션 안에서 확정하고, S3 전송은 트랜잭션 밖에서 진행한다.
+    // 각 원본을 열기 전에 토큰 철회·관리자 권한·현재 담당권을 재확인한다.
+    public SubmissionArtifactsZipDownload downloadArtifactsZip(Long submissionId, String professorId, Long tokenIssuedAtMillis) {
         Submission submission = submissionQueryService.getSubmission(submissionId);
         Team team = validateProfessorOwnsSubmission(submission, professorId);
 
@@ -366,13 +369,20 @@ public class SubmissionAdminFacade {
                 .toList();
 
         String zipFileName = team.getName() + "-submission.zip";
-        return new SubmissionArtifactsZipDownload(zipFileName, outputStream -> writeZip(fileObjects, outputStream));
+        return new SubmissionArtifactsZipDownload(zipFileName, outputStream -> writeZip(fileObjects, outputStream, team.getSectionId(), professorId, tokenIssuedAtMillis));
     }
 
-    private void writeZip(List<FileObject> fileObjects, OutputStream outputStream) {
+    private void writeZip(List<FileObject> fileObjects, OutputStream outputStream, Long sectionId, String professorId, Long tokenIssuedAtMillis) {
         Set<String> usedNames = new HashSet<>();
-        try (ZipOutputStream zipOutputStream = new ZipOutputStream(outputStream)) {
+        try (ExportZipOutputStream zipOutputStream = new ExportZipOutputStream(outputStream)) {
             for (FileObject fileObject : fileObjects) {
+                if (tokenRevocationStore.isRevoked(professorId, tokenIssuedAtMillis)) {
+                    throw new AccessDeniedException("인증 정보가 무효화되었습니다.");
+                }
+                if (userQueryService.getUserRoleByStudentNumber(professorId) != LoginRole.ADMIN) {
+                    throw new AccessDeniedException("관리자 권한이 필요합니다.");
+                }
+                validateProfessorOwnsSection(sectionId, professorId);
                 String entryName = uniqueEntryName(usedNames, sanitizeEntryName(fileObject.getFileName()));
                 zipOutputStream.putNextEntry(new ZipEntry(entryName));
                 try (InputStream fileInputStream = fileStorage.download(fileObject.getStorageKey())) {
@@ -380,6 +390,7 @@ public class SubmissionAdminFacade {
                 }
                 zipOutputStream.closeEntry();
             }
+            zipOutputStream.finish();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -432,9 +443,13 @@ public class SubmissionAdminFacade {
     private Team validateProfessorOwnsSubmission(Submission submission, String professorId) {
         Team team = teamRepository.findById(submission.getTeamId())
                 .orElseThrow(TeamNotFoundException::new);
-        if (!sectionQueryService.isActiveSectionOwnedByProfessor(team.getSectionId(), professorId)) {
+        validateProfessorOwnsSection(team.getSectionId(), professorId);
+        return team;
+    }
+
+    private void validateProfessorOwnsSection(Long sectionId, String professorId) {
+        if (!sectionQueryService.isActiveSectionOwnedByProfessor(sectionId, professorId)) {
             throw new AccessDeniedException("담당 분반의 제출만 조회할 수 있습니다.");
         }
-        return team;
     }
 }

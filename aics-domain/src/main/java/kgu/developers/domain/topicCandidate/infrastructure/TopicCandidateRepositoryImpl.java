@@ -67,6 +67,13 @@ public class TopicCandidateRepositoryImpl implements TopicCandidateRepository {
     }
 
     @Override
+    public List<TopicCandidate> findAllByTeamIdIn(List<Long> teamIds) {
+        if (teamIds.isEmpty()) return List.of();
+        return jpaTopicCandidateRepository.findAllByTeamIdInAndDeletedAtIsNull(teamIds).stream()
+                .map(TopicCandidateJpaEntity::toDomain).toList();
+    }
+
+    @Override
     public List<TopicCandidate> findByProposerUserId(String proposerUserId) {
         List<TopicCandidateJpaEntity> entities = jpaTopicCandidateRepository.findByProposerUserIdAndDeletedAtIsNull(proposerUserId);
         return entities.stream()
