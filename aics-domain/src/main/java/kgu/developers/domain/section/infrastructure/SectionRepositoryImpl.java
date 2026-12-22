@@ -87,5 +87,4 @@ public class SectionRepositoryImpl implements SectionRepository {
                 .findByIdAndProfessorStudentNumberAndDeletedAtIsNull(id, professorId)
                 .isPresent();
     }
-
 }

@@ -34,7 +34,9 @@ public class SectionExportAdminControllerImpl implements SectionExportAdminContr
             @RequestParam(required = false) List<Long> sectionIds,
             @RequestParam(required = false) List<String> include,
             Authentication authentication) {
-        StreamingResponseBody body = sectionExportFacade.download(year, semester, sectionIds, include, authentication.getName());
+        Long tokenIssuedAtMillis = authentication.getDetails() instanceof Long issuedAt ? issuedAt : null;
+        StreamingResponseBody body = sectionExportFacade.download(year, semester, sectionIds, include,
+                authentication.getName(), tokenIssuedAtMillis);
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename(SectionExportFacade.archiveName(year, semester) + ".zip", StandardCharsets.UTF_8)
                 .build();

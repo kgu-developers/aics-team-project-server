@@ -44,6 +44,15 @@ class SectionRepositoryImplTest {
     }
 
     @Test
+    @DisplayName("담당권은 영속성 컨텍스트의 엔티티 대신 DB 조건으로 확인한다")
+    void checksOwnershipUsingDatabasePredicate() {
+        given(jpaSectionRepository.existsByIdAndProfessorStudentNumberAndDeletedAtIsNull(7L, "20260001"))
+                .willReturn(true);
+        assertThat(repository().existsActiveByIdAndProfessorId(7L, "20260001")).isTrue();
+        verify(jpaSectionRepository).existsByIdAndProfessorStudentNumberAndDeletedAtIsNull(7L, "20260001");
+    }
+
+    @Test
     @DisplayName("일반 조회와 잠금 조회가 같은 교수 소유권 기준을 사용한다")
     void usesSameOwnershipRuleForReadAndLock() {
         given(jpaSectionRepository.existsByIdAndProfessorStudentNumberAndDeletedAtIsNull(7L, "20260001"))
