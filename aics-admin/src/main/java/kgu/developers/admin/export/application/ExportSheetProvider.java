@@ -14,7 +14,7 @@ public interface ExportSheetProvider {
 
     @FunctionalInterface
     interface PreparedSheet {
-        // 트랜잭션과 조회 제한 밖에서 행을 작성한다.
+        // 트랜잭션과 조회 제한 밖에서 행을 작성하며 Workbook 자체는 닫지 않는다.
         void writeTo(Workbook workbook);
     }
 
