@@ -38,7 +38,7 @@ class ProposalPdfWriterTest {
             assertThat(reader.getNumberOfPages()).isGreaterThan(1);
         }
         assertThat(textOf(pdf).replaceAll("\\s", "")).contains("프로젝트제안서", "설명끝문장", "제안제목", "목표",
-                "팀규칙", "회의일정", "진행일정", "학습로그", "약1만건", "김학생", "현재리비전미동의", "작성현황", "https://example.com");
+                "팀규칙", "회의일정", "진행일정", "데이터구성", "데이터명", "예상개수", "학습로그", "로그설명", "약1만건", "김학생", "현재리비전미동의", "작성현황", "https://example.com");
         verifyNoMoreInteractions(storage);
     }
 

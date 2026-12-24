@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lowagie.text.Image;
+import com.lowagie.text.pdf.PdfPTable;
 import kgu.developers.admin.export.pdf.PdfTemplate;
 import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.project.application.query.ProposalExportData;
@@ -32,10 +33,14 @@ public final class ProposalPdfWriter {
             pdf.field("회의 일정", team.meetingSchedule());
             pdf.field("진행 일정", proposal.projectSchedule());
             pdf.field("저장소 URL", proposal.repositoryUrl());
-            for (JsonNode item : items(proposal.dataConfiguration())) {
-                pdf.field("데이터명", value(item, "name"));
-                pdf.field("데이터 설명", value(item, "description"));
-                pdf.field("예상 개수", value(item, "expectedCount"));
+            Iterable<JsonNode> data = items(proposal.dataConfiguration());
+            if (data.iterator().hasNext()) {
+                pdf.heading("데이터 구성");
+                PdfPTable table = pdf.table(new float[] {2.4f, 5f, 1.8f}, "데이터명", "데이터 설명", "예상 개수");
+                for (JsonNode item : data) {
+                    pdf.row(table, value(item, "name"), value(item, "description"), value(item, "expectedCount"));
+                }
+                pdf.addTable(table);
             }
             for (JsonNode screen : items(proposal.screenConfiguration())) {
                 pdf.field("화면명", value(screen, "title"));
