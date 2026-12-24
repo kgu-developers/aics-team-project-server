@@ -106,6 +106,7 @@ public class SectionExportFacade {
                 .append("선택 항목: ").append(String.join(", ", keys.stream().sorted().toList())).append("\n")
                 .append("기준: 각 항목은 추출 시점의 현재 데이터를 조회하며 전체 데이터의 동일 시점 스냅샷은 아닙니다.\n")
                 .append("인가: 각 Provider 조회 전에 토큰 철회를 확인하고, 관리자 권한·담당권·학기를 같은 DB 스냅샷에서 재확인합니다. 확정된 파일의 전송은 트랜잭션 밖에서 진행합니다.\n")
+                .append("제안서 PDF: proposal 선택 시 작성 중·완료 제안서를 포함하며 미작성 팀은 엑셀에만 표시합니다. 화면 이미지가 없거나 검증에서 제외되면 PDF에 사유를 표시합니다.\n")
                 .append("누락 상태: 선택한 항목의 Provider가 제공하지 않는 제출 원본과 PDF는 포함하지 않습니다.\n")
                 .append("데이터 조회·파일 생성 실패 시 다운로드를 중단합니다. 전송 중 실패한 ZIP은 다시 다운로드해야 합니다.\n");
         for (SectionDetail detail : selectedSections) {

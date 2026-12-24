@@ -132,11 +132,11 @@ public class ProposalExportQueryService {
                 if (id == null) continue;
                 FileObject file = files.get(id);
                 ProposalExportData.Image image;
-                if (file == null) image = new ProposalExportData.Image(null, "파일 없음 또는 삭제됨");
-                else if (!memberIds.contains(file.getUploadedBy())) image = new ProposalExportData.Image(null, "팀 소유권 없음");
+                if (file == null) image = new ProposalExportData.Image(null, "파일 없음 또는 삭제됨", null);
+                else if (!memberIds.contains(file.getUploadedBy())) image = new ProposalExportData.Image(null, "팀 소유권 없음", null);
                 else if (file.getContentType() == null || !IMAGE_TYPES.contains(file.getContentType())) {
-                    image = new ProposalExportData.Image(null, "지원하지 않는 이미지 형식");
-                } else image = new ProposalExportData.Image(file.getFileName(), "확인됨");
+                    image = new ProposalExportData.Image(null, "지원하지 않는 이미지 형식", null);
+                } else image = new ProposalExportData.Image(file.getFileName(), "확인됨", file.getStorageKey());
                 images.put(id, image);
             }
         }

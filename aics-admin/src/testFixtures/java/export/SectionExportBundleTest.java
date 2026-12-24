@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.ByteArrayInputStream;
@@ -106,13 +107,13 @@ class SectionExportBundleTest {
         given(audit.getSectionActivities(eq(7L), any())).willReturn(Page.empty());
         given(peer.getBySectionId(7L)).willReturn(new PeerEvaluationExportData(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of()));
-        try (var workbook = download(List.of(), new ProposalExportSheetProvider(proposals))) {
+        try (var workbook = download(List.of(), new ProposalExportSheetProvider(proposals, storage))) {
             assertThat(workbook).extracting(sheet -> sheet.getSheetName()).containsExactlyInAnyOrder(
                     "제안서목록", "제안서본문", "제안서데이터", "제안서화면", "제안서링크", "제안서작성현황", "제안서팀원동의",
                     "감사 로그", "마일스톤", "필수 산출물", "중간보고서", "성적", "팀 발표평가 항목", "교수 발표평가", "학생 발표평가",
                     "상호평가양식", "상호평가질문", "상호평가응답", "상호평가답변", "상호평가제출", "상호평가팀원답변");
         }
-        verify(proposals).getBySectionId(7L);
+        verify(proposals, times(2)).getBySectionId(7L);
     }
 
     @Test

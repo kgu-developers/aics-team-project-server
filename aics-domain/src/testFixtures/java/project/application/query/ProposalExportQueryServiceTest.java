@@ -117,6 +117,10 @@ class ProposalExportQueryServiceTest {
 
         assertThat(row.images().get(1L).fileName()).isEqualTo("image1.png");
         assertThat(row.images().get(1L).status()).isEqualTo("확인됨");
+        assertThat(row.images().get(1L).storageKey()).isEqualTo("private/1");
+        for (long id : List.of(2L, 3L, 4L, 5L)) {
+            assertThat(row.images().get(id).storageKey()).isNull();
+        }
         assertThat(row.images().get(2L).fileName()).isNull();
         assertThat(row.images().get(2L).status()).isEqualTo("팀 소유권 없음");
         assertThat(row.images().get(3L).fileName()).isNull();
