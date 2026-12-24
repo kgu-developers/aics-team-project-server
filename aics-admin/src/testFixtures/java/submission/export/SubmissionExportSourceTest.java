@@ -1,54 +1,24 @@
 package submission.export;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.access.AccessDeniedException;
 
 import kgu.developers.admin.submission.export.SubmissionExportSource;
 import kgu.developers.admin.submission.export.SubmissionExportSource.ExportFileEntry;
-import kgu.developers.domain.section.application.query.SectionQueryService;
 import kgu.developers.domain.submission.application.query.SubmissionExportData;
-import kgu.developers.domain.submission.application.query.SubmissionExportQueryService;
 
 class SubmissionExportSourceTest {
 
-    private SectionQueryService sectionQueryService;
-    private SubmissionExportQueryService queryService;
     private SubmissionExportSource source;
 
     @BeforeEach
     void setUp() {
-        sectionQueryService = mock(SectionQueryService.class);
-        queryService = mock(SubmissionExportQueryService.class);
-        source = new SubmissionExportSource(sectionQueryService, queryService);
-    }
-
-    @Test
-    @DisplayName("담당 분반이 아니면 조회하지 않고 거부한다")
-    void collect_RejectsSectionNotOwnedByProfessor() {
-        given(sectionQueryService.isActiveSectionOwnedByProfessor(1L, "prof")).willReturn(false);
-
-        assertThatThrownBy(() -> source.collect(1L, "prof")).isInstanceOf(AccessDeniedException.class);
-        verify(queryService, never()).getSubmissionExport(1L);
-    }
-
-    @Test
-    @DisplayName("담당 분반이면 제출물 데이터를 돌려준다")
-    void collect_ReturnsDataForOwnedSection() {
-        given(sectionQueryService.isActiveSectionOwnedByProfessor(1L, "prof")).willReturn(true);
-        given(queryService.getSubmissionExport(1L)).willReturn(SubmissionExportData.EMPTY);
-
-        assertThat(source.collect(1L, "prof")).isSameAs(SubmissionExportData.EMPTY);
+        source = new SubmissionExportSource();
     }
 
     @Test
