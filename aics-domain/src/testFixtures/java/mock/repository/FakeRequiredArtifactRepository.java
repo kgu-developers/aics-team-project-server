@@ -50,4 +50,12 @@ public class FakeRequiredArtifactRepository implements RequiredArtifactRepositor
             .sorted(Comparator.comparing(RequiredArtifact::getId))
             .toList();
     }
+
+    @Override
+    public List<RequiredArtifact> findAllByMilestoneIds(List<Long> milestoneIds) {
+        return store.values().stream()
+            .filter(artifact -> milestoneIds.contains(artifact.getMilestoneId()) && artifact.getDeletedAt() == null)
+            .sorted(Comparator.comparing(RequiredArtifact::getId))
+            .toList();
+    }
 }

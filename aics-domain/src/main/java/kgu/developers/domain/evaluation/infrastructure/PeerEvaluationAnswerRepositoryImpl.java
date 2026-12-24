@@ -32,4 +32,14 @@ public class PeerEvaluationAnswerRepositoryImpl implements PeerEvaluationAnswerR
                 .toList();
     }
 
+    @Override
+    public List<PeerEvaluationAnswer> findAllByResponseIdIn(List<Long> responseIds) {
+        if (responseIds == null || responseIds.isEmpty()) {
+            return List.of();
+        }
+        return jpaRepository.findAllByResponseIdInAndDeletedAtIsNullOrderById(responseIds).stream()
+                .map(PeerEvaluationAnswerJpaEntity::toDomain)
+                .toList();
+    }
+
 }

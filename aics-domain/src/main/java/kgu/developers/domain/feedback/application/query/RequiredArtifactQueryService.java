@@ -25,4 +25,8 @@ public class RequiredArtifactQueryService {
                 .filter(requiredArtifact -> requiredArtifact.belongsToMilestone(milestoneId))
                 .orElseThrow(RequiredArtifactNotFoundException::new);
     }
+
+    public List<RequiredArtifact> getRequiredArtifactsByMilestones(List<Long> milestoneIds) {
+        return milestoneIds.isEmpty() ? List.of() : requiredArtifactRepository.findAllByMilestoneIds(milestoneIds);
+    }
 }

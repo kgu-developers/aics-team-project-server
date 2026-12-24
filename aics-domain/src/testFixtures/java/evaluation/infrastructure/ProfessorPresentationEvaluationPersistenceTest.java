@@ -50,6 +50,9 @@ class ProfessorPresentationEvaluationPersistenceTest {
         assertThat(evaluations.findByMilestoneIdAndTeamId(3L, 20L).orElseThrow().getMemo()).isEqualTo("수정 메모");
         assertThat(scores.findAllByEvaluationId(id)).singleElement()
                 .satisfies(score -> assertThat(score.score()).isEqualTo(9));
+        assertThat(scores.findAllByEvaluationIdIn(List.of(id))).singleElement()
+                .satisfies(score -> assertThat(score.score()).isEqualTo(9));
+        assertThat(scores.findAllByEvaluationIdIn(List.of())).isEmpty();
         assertThat(scores.existsByCriterionId(1L)).isTrue();
         assertThat(scoreEntities.findAllByEvaluationId(id)).singleElement().satisfies(score -> {
             assertThat(score.getCreatedAt()).isNotNull();

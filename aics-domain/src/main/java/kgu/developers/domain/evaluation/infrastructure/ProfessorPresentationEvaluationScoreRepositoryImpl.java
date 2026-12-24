@@ -19,6 +19,15 @@ public class ProfessorPresentationEvaluationScoreRepositoryImpl
     }
 
     @Override
+    public List<ProfessorPresentationEvaluationScore> findAllByEvaluationIdIn(List<Long> evaluationIds) {
+        if (evaluationIds.isEmpty()) {
+            return List.of();
+        }
+        return jpaRepository.findAllByEvaluationIdInAndDeletedAtIsNull(evaluationIds).stream()
+                .map(ProfessorPresentationEvaluationScoreJpaEntity::toDomain).toList();
+    }
+
+    @Override
     public boolean existsByCriterionId(Long criterionId) {
         return jpaRepository.existsByCriterionId(criterionId);
     }
