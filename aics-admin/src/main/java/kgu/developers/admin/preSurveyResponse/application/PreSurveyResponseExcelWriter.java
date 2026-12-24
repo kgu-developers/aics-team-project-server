@@ -20,6 +20,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import kgu.developers.admin.export.application.ExportRows;
 import kgu.developers.domain.preSurveyResponse.application.query.PreSurveyResponseRow;
 import kgu.developers.domain.preSurveyResponse.domain.PreSurveyResponse;
 import kgu.developers.domain.preSurveyResponse.domain.PreferredPeerStatus;
@@ -29,6 +30,8 @@ import kgu.developers.domain.preSurveyResponse.domain.PreferredPeerStatus;
 public final class PreSurveyResponseExcelWriter {
 
     private static final String[] HEADERS = {"학번", "이름", "희망 조원", "희망 역할", "주제 의견", "기타 의견", "제출일"};
+    // 통합 내보내기는 셀 한도를 넘는 값을 자르지 않고 여러 행으로 나누므로 분할번호 열이 붙는다.
+    private static final String[] EXPORT_HEADERS = {"학번", "분할번호", "이름", "희망 조원", "희망 역할", "주제 의견", "기타 의견", "제출일"};
     private static final DateTimeFormatter SUBMITTED_AT_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final String NOT_SUBMITTED = "미제출";
     // 의견에는 길이 제한이 없어서 이미 쌓인 응답 중에도 셀 한도를 넘는 값이 있을 수 있다. 그대로
@@ -40,6 +43,34 @@ public final class PreSurveyResponseExcelWriter {
     private static final String FORMULA_STARTERS = "=+-@";
 
     private PreSurveyResponseExcelWriter() {
+    }
+
+    public static void write(Workbook workbook, List<PreSurveyResponseRow> rows) {
+        Sheet sheet = workbook.createSheet("사전조사 응답");
+        CellStyle textStyle = workbook.createCellStyle();
+        textStyle.setQuotePrefixed(true);
+
+        Row header = sheet.createRow(0);
+        for (int i = 0; i < EXPORT_HEADERS.length; i++) {
+            header.createCell(i).setCellValue(EXPORT_HEADERS[i]);
+        }
+        sheet.createFreezePane(0, 1);
+
+        for (PreSurveyResponseRow source : rows) {
+            String name = source.name() == null ? WITHDRAWN_USER_NAME : source.name();
+            PreSurveyResponse response = source.response();
+            String[] values = response == null
+                    ? new String[] {name, "", "", "", "", NOT_SUBMITTED}
+                    : new String[] {
+                        name,
+                        preferredPeer(response, source.preferredPeerName(), source.mutual()),
+                        preferredRoles(response.getPreferredRoles()),
+                        response.getTopicOpinion(),
+                        response.getEtcOpinion(),
+                        response.getSubmittedAt().format(SUBMITTED_AT_FORMATTER)
+                    };
+            ExportRows.write(sheet, textStyle, new String[] {source.userId()}, values);
+        }
     }
 
     public static byte[] write(List<PreSurveyResponseRow> rows) {

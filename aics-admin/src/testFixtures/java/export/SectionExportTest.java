@@ -71,9 +71,7 @@ class SectionExportTest {
     private final List<TransactionDefinition> transactionDefinitions = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AbstractPlatformTransactionManager transactions = new AbstractPlatformTransactionManager() {
         protected Object doGetTransaction() { return new Object(); }
-        protected void doBegin(Object transaction, TransactionDefinition definition) {
-            transactionDefinitions.add(definition);
-        }
+        protected void doBegin(Object transaction, TransactionDefinition definition) { transactionDefinitions.add(definition); }
         protected void doCommit(DefaultTransactionStatus status) { }
         protected void doRollback(DefaultTransactionStatus status) { }
     };
@@ -102,6 +100,7 @@ class SectionExportTest {
         ExportSheetProvider blocking = new TestProvider("blocking") {
             @Override
             public PreparedSheet prepareSheet(Long sectionId) {
+                assertReadTransaction();
                 querying.countDown();
                 try {
                     if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
@@ -201,14 +200,14 @@ class SectionExportTest {
     }
 
     @Test
-    void sheetWritingDoesNotBlockOtherExportQueries() throws Exception {
+    void sheetWritingDoesNotBlockOtherExportQueriesAndReleasesLimitOnFailure() throws Exception {
         TestProvider writing = new TestProvider("writing") {
+            @Override
             public void write(Workbook workbook, Long sectionId) {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                 var executor = Executors.newSingleThreadExecutor();
                 try {
-                    var next = executor.submit(() -> facade.download(
-                            2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT));
+                    var next = executor.submit(() -> facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT));
                     try {
                         assertThat(next.get(5, TimeUnit.SECONDS)).isNotNull();
                     } catch (Exception e) {
@@ -219,11 +218,16 @@ class SectionExportTest {
                     executor.shutdownNow();
                 }
                 super.write(workbook, sectionId);
+                throw new IllegalStateException("sheet writing failure");
             }
         };
         facade = new SectionExportFacade(sections, List.of(writing), Clock.systemUTC(), transactions, users, revocations);
-        facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT)
-                .writeTo(new ByteArrayOutputStream());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT).writeTo(output))
+                .isInstanceOf(IllegalStateException.class).hasMessage("sheet writing failure");
+        assertClosed(writing);
+        assertIncomplete(output);
+        assertThat(facade.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT)).isNotNull();
     }
 
     @Test
@@ -263,6 +267,7 @@ class SectionExportTest {
     void selectedIncludeExportsOnlySelectedProvider() throws Exception {
         assertArchive(download("students"), "students");
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
     }
 
     @Test
@@ -276,6 +281,7 @@ class SectionExportTest {
         mvc.perform(get(URL).param("include", "meeting,unknown").principal(principal()))
                 .andExpect(status().isBadRequest()).andExpect(request().asyncNotStarted());
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
     }
 
     @Test
@@ -284,6 +290,7 @@ class SectionExportTest {
         mvc.perform(get(URL).param("sectionIds", "1").principal(principal()))
                 .andExpect(status().isForbidden()).andExpect(request().asyncNotStarted());
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
     }
 
     @Test
@@ -309,13 +316,10 @@ class SectionExportTest {
 
     @Test
     void closesWorkbookWhenProviderFails() {
-        ExportSheetProvider failure = new ExportSheetProvider() {
-            public String key() { return "failure"; }
-            public PreparedSheet prepareSheet(Long sectionId) {
-                return workbook -> {
-                    meeting.write(workbook, sectionId);
-                    throw new IllegalStateException("provider failure");
-                };
+        ExportSheetProvider failure = new TestProvider("failure") {
+            public void write(Workbook workbook, Long sectionId) {
+                meeting.write(workbook, sectionId);
+                throw new IllegalStateException("provider failure");
             }
         };
         SectionExportFacade failing = new SectionExportFacade(sections, List.of(failure), Clock.systemUTC(), transactions, users, revocations);
@@ -410,7 +414,7 @@ class SectionExportTest {
                 .isInstanceOf(IOException.class).hasMessage("file download failed");
         assertClosed(failure);
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
-                .doesNotContain("PK\u0005\u0006");
+                .doesNotContain("README.txt", "PK\u0005\u0006");
     }
 
     @Test
@@ -421,7 +425,9 @@ class SectionExportTest {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
         assertThat(students.workbook).isNull();
+        assertThat(students.sheetPreparations).isZero();
         assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
@@ -444,6 +450,7 @@ class SectionExportTest {
         assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null, "professor", TOKEN_ISSUED_AT).writeTo(output))
                 .isInstanceOf(AccessDeniedException.class);
         assertThat(students.workbook).isNull();
+        assertThat(students.sheetPreparations).isZero();
         assertClosed(reassigning);
         assertIncomplete(output);
     }
@@ -573,7 +580,9 @@ class SectionExportTest {
         var output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
         assertThat(students.workbook).isNull();
+        assertThat(students.sheetPreparations).isZero();
         assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
     }
@@ -589,7 +598,32 @@ class SectionExportTest {
                 "professor", TOKEN_ISSUED_AT).writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNotNull();
         assertThat(students.workbook).isNull();
+        assertThat(students.sheetPreparations).isZero();
         assertClosed(meeting);
+        assertIncomplete(output);
+    }
+
+    @Test
+    void controllerPassesTokenIssueTimeToStreamingChecks() throws Exception {
+        download();
+        verify(revocations, org.mockito.Mockito.atLeastOnce()).isRevoked("professor", TOKEN_ISSUED_AT);
+    }
+
+    @Test
+    void roleRevocationBeforeFilePreparationPreventsNewFileReads() {
+        TestProvider files = new TestProvider("files") {
+            public PreparedFiles prepareFiles(Long sectionId) {
+                throw new AssertionError("권한 해제 후 파일 조회가 실행됨");
+            }
+        };
+        var exporter = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions, users, revocations);
+        given(users.getUserByStudentNumber("professor")).willReturn(
+                User.builder().globalRole(UserGlobalRole.ADMIN).build(),
+                User.builder().globalRole(UserGlobalRole.USER).build());
+        var output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> exporter.download(2026, SemesterType.FALL, null, null,
+                "professor", TOKEN_ISSUED_AT).writeTo(output)).isInstanceOf(AccessDeniedException.class);
+        assertClosed(files);
         assertIncomplete(output);
     }
 
@@ -600,6 +634,7 @@ class SectionExportTest {
         var output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
         verifyNoInteractions(users);
         assertThat(output.toByteArray()).isEmpty();
         assertIncomplete(output);
@@ -613,6 +648,7 @@ class SectionExportTest {
                 "professor", TOKEN_ISSUED_AT).writeTo(output)).isInstanceOf(AccessDeniedException.class);
         assertThat(meeting.workbook).isNotNull();
         assertThat(students.workbook).isNull();
+        assertThat(students.sheetPreparations).isZero();
         assertClosed(meeting);
         assertIncomplete(output);
     }
@@ -643,6 +679,7 @@ class SectionExportTest {
                 .isInstanceOf(org.springframework.data.redis.RedisConnectionFailureException.class);
         assertThat(transactionDefinitions).isEmpty();
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
         verifyNoInteractions(users);
         assertThat(output.size()).isZero();
         assertIncomplete(output);
@@ -656,6 +693,7 @@ class SectionExportTest {
                 "professor", null).writeTo(output)).isInstanceOf(AccessDeniedException.class);
         verify(revocations).isRevoked("professor", null);
         assertThat(meeting.workbook).isNull();
+        assertThat(meeting.sheetPreparations).isZero();
     }
 
     private static void assertReadTransaction() {
@@ -735,10 +773,12 @@ class SectionExportTest {
     private static class TestProvider implements ExportSheetProvider {
         private final String key;
         private Workbook workbook;
+        private int sheetPreparations;
 
         TestProvider(String key) { this.key = key; }
         public String key() { return key; }
         public PreparedSheet prepareSheet(Long sectionId) {
+            sheetPreparations++;
             return workbook -> write(workbook, sectionId);
         }
         public void write(Workbook workbook, Long sectionId) {
