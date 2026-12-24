@@ -4,6 +4,7 @@ import java.io.InputStream;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lowagie.text.Image;
 import kgu.developers.admin.export.pdf.PdfTemplate;
 import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.project.application.query.ProposalExportData;
@@ -43,12 +44,16 @@ public final class ProposalPdfWriter {
                 var image = id == null ? null : team.images().get(id);
                 String status = !screen.hasNonNull("imageFileId") ? "미등록"
                         : id == null ? "잘못된 파일 ID" : image == null ? "파일 없음 또는 삭제됨" : image.status();
-                pdf.field("이미지", image == null ? status : text(image.fileName()) + " / " + status);
+                Image parsed = null;
                 if (image != null && image.storageKey() != null) {
+                    // 저장소 실패는 그대로 던져 다운로드를 중단하고, 해석 실패만 사유로 남긴다.
                     try (InputStream input = storage.download(image.storageKey())) {
-                        pdf.image(input.readAllBytes());
+                        parsed = PdfTemplate.parseImage(input.readAllBytes());
                     }
+                    if (parsed == null) status = "이미지 해석 실패";
                 }
+                pdf.field("이미지", image == null ? status : text(image.fileName()) + " / " + status);
+                if (parsed != null) pdf.image(parsed);
             }
             for (JsonNode link : items(proposal.externalLinks())) {
                 pdf.field("외부 링크", link.isValueNode() ? link.asText() : link.toString());

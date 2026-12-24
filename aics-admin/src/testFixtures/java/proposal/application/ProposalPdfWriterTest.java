@@ -72,12 +72,20 @@ class ProposalPdfWriterTest {
     }
 
     @Test
-    void corruptImageAbortsPdfInsteadOfSilentlyOmittingIt() throws Exception {
+    void corruptImageIsDescribedInsteadOfAbortingPdf() throws Exception {
         given(storage.download("bad-key")).willReturn(new ByteArrayInputStream(new byte[]{1, 2, 3}));
         var team = sample(1L, "본문", "[{\"imageFileId\":1}]",
                 Map.of(1L, new ProposalExportData.Image("bad.png", "확인됨", "bad-key")));
-        assertThatThrownBy(() -> ProposalPdfWriter.render(team, storage))
-                .isInstanceOf(IllegalStateException.class).hasMessage("제안서 PDF를 만들지 못했습니다.");
+        assertThat(textOf(ProposalPdfWriter.render(team, storage))).contains("bad.png / 이미지 해석 실패")
+                .doesNotContain("bad.png / 확인됨");
+    }
+
+    @Test
+    void storageFailureStillAbortsPdf() {
+        given(storage.download("key")).willThrow(new IllegalStateException("storage failed"));
+        assertThatThrownBy(() -> ProposalPdfWriter.render(sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key"))), storage))
+                .isInstanceOf(IllegalStateException.class).hasMessage("storage failed");
     }
 
     @Test

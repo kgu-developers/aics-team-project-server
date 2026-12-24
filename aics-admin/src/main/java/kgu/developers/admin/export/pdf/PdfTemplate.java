@@ -108,8 +108,16 @@ public final class PdfTemplate implements AutoCloseable {
         document.add(table);
     }
 
-    public void image(byte[] bytes) throws IOException, DocumentException {
-        Image image = Image.getInstance(bytes);
+    // 업로드 검증은 헤더만 확인하므로 손상·미지원 변형은 null로 돌려 호출부가 사유를 표시하게 한다.
+    public static Image parseImage(byte[] bytes) {
+        try {
+            return Image.getInstance(bytes);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    public void image(Image image) throws DocumentException {
         image.scaleToFit(document.right() - document.left(), document.top() - document.bottom());
         document.add(image);
     }
