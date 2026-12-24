@@ -50,6 +50,14 @@ public class FakeSectionAnnouncementRepository implements SectionAnnouncementRep
     }
 
     @Override
+    public List<SectionAnnouncement> findAllBySectionId(Long sectionId) {
+        return store.values().stream()
+            .filter(announcement -> announcement.getSectionId().equals(sectionId))
+            .sorted(Comparator.comparing(SectionAnnouncement::getPublishedAt).reversed())
+            .toList();
+    }
+
+    @Override
     public List<SectionAnnouncement> findAllToNotify(LocalDateTime now) {
         return store.values().stream()
             .filter(announcement -> !announcement.getPublishedAt().isAfter(now))

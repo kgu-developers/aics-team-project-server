@@ -475,6 +475,24 @@ class SectionExportTest {
     }
 
     @Test
+    void reassignmentOfLaterSectionOmitsReadmeAfterEarlierSectionWasWritten() {
+        var first = section(1L);
+        var second = section(2L);
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                .willReturn(List.of(first, second));
+        var response = facade.download(2026, SemesterType.FALL, null, List.of("meeting"),
+                "professor", TOKEN_ISSUED_AT);
+        given(sections.getSectionsByProfessorId("professor", null, 2026, SemesterType.FALL))
+                .willReturn(List.of(first));
+        var output = new ByteArrayOutputStream();
+
+        assertThatThrownBy(() -> response.writeTo(output)).isInstanceOf(AccessDeniedException.class);
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .contains(".xlsx");
+        assertIncomplete(output);
+    }
+
+    @Test
     void rechecksOwnershipBeforePreparingFiles() {
         TestProvider reassigning = new TestProvider("files") {
             public void write(Workbook workbook, Long sectionId) {
@@ -626,6 +644,7 @@ class SectionExportTest {
         assertThat(transactionDefinitions).isEmpty();
         assertThat(meeting.workbook).isNull();
         verifyNoInteractions(users);
+        assertThat(output.size()).isZero();
         assertIncomplete(output);
     }
 
