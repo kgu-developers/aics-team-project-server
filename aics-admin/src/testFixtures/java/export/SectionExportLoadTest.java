@@ -22,6 +22,7 @@ import java.util.zip.ZipInputStream;
 import kgu.developers.admin.export.application.SectionExportFacade;
 import kgu.developers.admin.proposal.application.ProposalExportSheetProvider;
 import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.auth.domain.LoginRole;
 import kgu.developers.domain.project.application.query.ProposalExportData;
 import kgu.developers.domain.project.application.query.ProposalExportQueryService;
@@ -61,7 +62,7 @@ class SectionExportLoadTest {
             TimeUnit.MILLISECONDS.sleep(40);
             return data;
         });
-        var facade = new SectionExportFacade(sections, List.of(new ProposalExportSheetProvider(query)),
+        var facade = new SectionExportFacade(sections, List.of(new ProposalExportSheetProvider(query, mock(FileStorage.class))),
                 Clock.systemUTC(), transactions, users, revocations);
         for (int i = 0; i < 8; i++) download(facade);
         System.out.println("EXPORT_LOAD clients,requests,seconds,requests_per_second,mean_ms,p95_ms,max_transactions,mean_transaction_ms");

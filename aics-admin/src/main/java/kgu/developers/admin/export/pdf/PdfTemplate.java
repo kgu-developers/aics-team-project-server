@@ -1,0 +1,146 @@
+package kgu.developers.admin.export.pdf;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+
+import com.lowagie.text.Document;
+import com.lowagie.text.DocumentException;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
+
+public final class PdfTemplate implements AutoCloseable {
+    private static final byte[] FONT_BYTES = loadFont();
+
+    private final Document document;
+    private final Font titleFont;
+    private final Font headingFont;
+    private final Font labelFont;
+    private final Font bodyFont;
+
+    private PdfTemplate(Document document) throws DocumentException, IOException {
+        this.document = document;
+        BaseFont base = BaseFont.createFont("NanumGothic-Regular.ttf", BaseFont.IDENTITY_H,
+                BaseFont.EMBEDDED, true, FONT_BYTES, null);
+        titleFont = new Font(base, 18, Font.BOLD);
+        headingFont = new Font(base, 12, Font.BOLD);
+        labelFont = new Font(base, 10, Font.BOLD);
+        bodyFont = new Font(base, 10.5f);
+    }
+
+    public static byte[] render(String title, String failureMessage, Content content) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Document document = new Document(PageSize.A4, 50, 50, 50, 50);
+        try {
+            PdfWriter.getInstance(document, out);
+            try (PdfTemplate pdf = new PdfTemplate(document)) {
+                document.addTitle(text(title));
+                document.open();
+                content.write(pdf);
+            }
+        } catch (DocumentException | IOException e) {
+            throw new IllegalStateException(failureMessage, e);
+        }
+        return out.toByteArray();
+    }
+
+    @Override
+    public void close() {
+        if (document.isOpen()) document.close();
+    }
+
+    @FunctionalInterface
+    public interface Content {
+        void write(PdfTemplate pdf) throws DocumentException, IOException;
+    }
+
+    public void title(String value) throws DocumentException {
+        Paragraph title = new Paragraph(text(value), titleFont);
+        title.setSpacingAfter(12);
+        document.add(title);
+    }
+
+    public void heading(String value) throws DocumentException {
+        Paragraph heading = new Paragraph(text(value), headingFont);
+        heading.setSpacingBefore(10);
+        heading.setSpacingAfter(4);
+        document.add(heading);
+    }
+
+    public void paragraph(Object value) throws DocumentException {
+        Paragraph paragraph = new Paragraph(text(value), bodyFont);
+        paragraph.setLeading(16);
+        document.add(paragraph);
+    }
+
+    public void field(String label, Object value) throws DocumentException {
+        heading(label);
+        paragraph(value);
+    }
+
+    public PdfPTable table(float[] widths, String... headers) {
+        PdfPTable table = new PdfPTable(widths);
+        table.setWidthPercentage(100);
+        for (String header : headers) table.addCell(cell(header, labelFont));
+        if (headers.length > 0) table.setHeaderRows(1);
+        return table;
+    }
+
+    public void row(PdfPTable table, Object... values) {
+        for (Object value : values) table.addCell(cell(value, bodyFont));
+    }
+
+    public void labeledRow(PdfPTable table, String label, Object value) {
+        table.addCell(cell(label, labelFont));
+        table.addCell(cell(value, bodyFont));
+    }
+
+    public void addTable(PdfPTable table) throws DocumentException {
+        document.add(table);
+    }
+
+    // 업로드 검증은 헤더만 확인하므로 손상·미지원 변형은 null로 돌려 호출부가 사유를 표시하게 한다.
+    public static Image parseImage(byte[] bytes) {
+        try {
+            return Image.getInstance(bytes);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    public void image(Image image) throws DocumentException {
+        image.scaleToFit(document.right() - document.left(), document.top() - document.bottom());
+        document.add(image);
+    }
+
+    private static PdfPCell cell(Object value, Font font) {
+        PdfPCell cell = new PdfPCell(new Phrase(text(value), font));
+        cell.setPadding(5);
+        cell.setLeading(0, 1.3f);
+        cell.setBorderWidth(0.5f);
+        cell.setHorizontalAlignment(Element.ALIGN_LEFT);
+        return cell;
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static byte[] loadFont() {
+        try (InputStream input = PdfTemplate.class.getResourceAsStream("/fonts/NanumGothic-Regular.ttf")) {
+            if (input == null) throw new IllegalStateException("PDF용 한글 폰트를 찾을 수 없습니다.");
+            return input.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

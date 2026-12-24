@@ -19,6 +19,7 @@ import kgu.developers.admin.export.application.ExportSheetProvider;
 import kgu.developers.admin.export.application.SectionExportFacade;
 import kgu.developers.admin.proposal.application.ProposalExportSheetProvider;
 import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.project.application.query.ProposalExportData;
 import kgu.developers.domain.project.application.query.ProposalExportQueryService;
 import kgu.developers.domain.section.application.query.SectionQueryService;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -47,7 +49,8 @@ class ProposalExportSheetProviderTest {
     private final TokenRevocationStore revocations = mock(TokenRevocationStore.class);
     private final SectionQueryService sections = mock(SectionQueryService.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
-    private final ProposalExportSheetProvider provider = new ProposalExportSheetProvider(query);
+    private final FileStorage storage = mock(FileStorage.class);
+    private final ProposalExportSheetProvider provider = new ProposalExportSheetProvider(query, storage);
     private final ExportSheetProvider other = new ExportSheetProvider() {
         public String key() { return "other"; }
         public PreparedSheet prepareSheet(Long sectionId) { return workbook -> workbook.createSheet("다른 항목"); }
@@ -82,7 +85,7 @@ class ProposalExportSheetProviderTest {
 
     @ParameterizedTest
     @EnumSource(value = UserGlobalRole.class, names = {"ADMIN", "SUPER_ADMIN"})
-    void selectedProposalExportsActualSheetsInCommonArchiveWithoutPdf(UserGlobalRole role) throws Exception {
+    void unwrittenTeamExportsSheetsWithoutPdf(UserGlobalRole role) throws Exception {
         given(users.getUserByStudentNumber("professor")).willReturn(User.builder().globalRole(role).build());
         try (ZipInputStream zip = archive(List.of("proposal"))) {
             assertThat(zip.getNextEntry().getName()).endsWith("분반07/분반07_학기결과.xlsx");
@@ -139,6 +142,50 @@ class ProposalExportSheetProviderTest {
             .isInstanceOf(IllegalStateException.class).hasMessage("query failed");
         assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
             .doesNotContain("PK\u0005\u0006");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void selectedOrDefaultIncludeContainsTeamPdfs(boolean explicit) throws Exception {
+        given(query.getBySectionId(7L)).willReturn(List.of(
+                ProposalPdfWriterTest.sample(1L, "첫 팀 본문", "[]", Map.of()),
+                ProposalPdfWriterTest.sample(2L, "둘째 팀 본문", "[]", Map.of())));
+        try (var zip = archive(explicit ? List.of("proposal") : null)) {
+            zip.getNextEntry();
+            zip.readAllBytes();
+            assertThat(zip.getNextEntry().getName()).endsWith("제출원본/");
+            assertThat(zip.getNextEntry().getName()).endsWith("분반07/제안서/팀1_제안서_11.pdf");
+            assertThat(ProposalPdfWriterTest.textOf(zip.readAllBytes())).contains("첫 팀 본문");
+            assertThat(zip.getNextEntry().getName()).endsWith("분반07/제안서/팀2_제안서_11.pdf");
+            assertThat(ProposalPdfWriterTest.textOf(zip.readAllBytes())).contains("둘째 팀 본문");
+            assertThat(zip.getNextEntry().getName()).endsWith("README.txt");
+            zip.readAllBytes();
+            assertThat(zip.getNextEntry()).isNull();
+        }
+    }
+
+    @Test
+    void preparedFilesWriteCapturedDataWithoutAnotherQuery() throws Exception {
+        given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문", "[]", Map.of())));
+        var files = provider.prepareFiles(7L);
+        given(query.getBySectionId(7L)).willThrow(new IllegalStateException("전송 중 조회 금지"));
+        try (var zip = new java.util.zip.ZipOutputStream(new ByteArrayOutputStream())) {
+            files.writeTo(zip, "분반07/");
+        }
+        verify(query).getBySectionId(7L);
+        verifyNoMoreInteractions(query);
+    }
+
+    @Test
+    void storageFailureAbortsArchiveWithoutCompletionMarker() throws Exception {
+        given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key")))));
+        given(storage.download("key")).willThrow(new IllegalStateException("storage failed"));
+        var output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("proposal"), "professor", TOKEN_ISSUED_AT).writeTo(output))
+                .isInstanceOf(IllegalStateException.class).hasMessage("storage failed");
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("PK\u0005\u0006", "README.txt");
     }
 
     private ZipInputStream archive(List<String> include) throws Exception {
