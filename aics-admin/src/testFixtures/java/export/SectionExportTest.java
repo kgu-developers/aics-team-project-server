@@ -500,7 +500,7 @@ class SectionExportTest {
     }
 
     @Test
-    void rechecksOwnershipBeforePreparingFiles() {
+    void rechecksOwnershipBeforeTransferringFiles() {
         TestProvider reassigning = new TestProvider("files") {
             public void write(Workbook workbook, Long sectionId) {
                 super.write(workbook, sectionId);
@@ -508,7 +508,7 @@ class SectionExportTest {
                         .willReturn(List.of());
             }
             public PreparedFiles prepareFiles(Long sectionId) {
-                throw new AssertionError("권한 상실 후 파일 조회가 실행됨");
+                return (zip, folder) -> { throw new AssertionError("권한 상실 후 파일 전송이 실행됨"); };
             }
         };
         SectionExportFacade exporter = new SectionExportFacade(sections, List.of(reassigning),
@@ -610,10 +610,10 @@ class SectionExportTest {
     }
 
     @Test
-    void roleRevocationBeforeFilePreparationPreventsNewFileReads() {
+    void roleRevocationBeforeFileTransferPreventsFileReads() {
         TestProvider files = new TestProvider("files") {
             public PreparedFiles prepareFiles(Long sectionId) {
-                throw new AssertionError("권한 해제 후 파일 조회가 실행됨");
+                return (zip, folder) -> { throw new AssertionError("권한 해제 후 파일 전송가 실행됨"); };
             }
         };
         var exporter = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions, users, revocations);
@@ -654,10 +654,10 @@ class SectionExportTest {
     }
 
     @Test
-    void tokenRevocationBeforeFilePreparationPreventsNewFileReads() {
+    void tokenRevocationBeforeFileTransferPreventsFileReads() {
         TestProvider files = new TestProvider("files") {
             public PreparedFiles prepareFiles(Long sectionId) {
-                throw new AssertionError("철회 후 파일 조회가 실행됨");
+                return (zip, folder) -> { throw new AssertionError("철회 후 파일 전송가 실행됨"); };
             }
         };
         var exporter = new SectionExportFacade(sections, List.of(files), Clock.systemUTC(), transactions, users, revocations);

@@ -21,21 +21,26 @@ public class ProposalExportSheetProvider implements ExportSheetProvider {
 
     @Override
     public PreparedSheet prepareSheet(Long sectionId) {
-        var data = queryService.getBySectionId(sectionId);
-        return workbook -> ProposalExportSheetWriter.write(workbook, data);
+        return prepare(sectionId).sheet();
     }
 
     @Override
     public PreparedFiles prepareFiles(Long sectionId) {
-        var data = queryService.getBySectionId(sectionId).stream()
-                .filter(team -> team.proposal() != null).toList();
-        return (zip, sectionFolder) -> {
-            for (var team : data) {
+        return prepare(sectionId).files();
+    }
+
+    // 엑셀과 PDF가 같은 조회 결과를 쓰도록 한 번만 조회한다.
+    @Override
+    public Prepared prepare(Long sectionId) {
+        var data = queryService.getBySectionId(sectionId);
+        var written = data.stream().filter(team -> team.proposal() != null).toList();
+        return new Prepared(workbook -> ProposalExportSheetWriter.write(workbook, data), (zip, sectionFolder) -> {
+            for (var team : written) {
                 String name = "제안서/팀" + team.teamId() + "_제안서_" + team.proposal().id() + ".pdf";
                 zip.putNextEntry(new ZipEntry(sectionFolder + name));
                 zip.write(ProposalPdfWriter.render(team, fileStorage));
                 zip.closeEntry();
             }
-        };
+        });
     }
 }

@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.ByteArrayInputStream;
@@ -113,7 +112,7 @@ class SectionExportBundleTest {
                     "감사 로그", "마일스톤", "필수 산출물", "중간보고서", "성적", "팀 발표평가 항목", "교수 발표평가", "학생 발표평가",
                     "상호평가양식", "상호평가질문", "상호평가응답", "상호평가답변", "상호평가제출", "상호평가팀원답변");
         }
-        verify(proposals, times(2)).getBySectionId(7L);
+        verify(proposals).getBySectionId(7L);
     }
 
     @Test

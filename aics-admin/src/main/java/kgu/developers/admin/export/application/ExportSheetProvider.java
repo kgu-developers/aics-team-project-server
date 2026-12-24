@@ -23,6 +23,13 @@ public interface ExportSheetProvider {
         return (zip, sectionFolder) -> { };
     }
 
+    // 시트와 파일을 한 번의 조회로 확정한다. 같은 조회를 쓰는 Provider는 재정의해 중복 조회를 없앤다.
+    default Prepared prepare(Long sectionId) {
+        return new Prepared(prepareSheet(sectionId), prepareFiles(sectionId));
+    }
+
+    record Prepared(PreparedSheet sheet, PreparedFiles files) { }
+
     @FunctionalInterface
     interface PreparedFiles {
         // sectionFolder는 /로 끝난다. 트랜잭션 밖에서 전송하며 entry만 닫고 ZIP 자체는 닫지 않는다.

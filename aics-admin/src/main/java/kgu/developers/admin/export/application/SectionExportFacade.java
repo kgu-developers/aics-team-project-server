@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -127,13 +128,15 @@ public class SectionExportFacade {
         try (ExportZipOutputStream zip = new ExportZipOutputStream(outputStream)) {
             for (SectionDetail detail : sections) {
                 String folder = root + folderName(detail) + "/";
+                List<ExportSheetProvider.PreparedFiles> pendingFiles = new ArrayList<>();
                 try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
                     workbook.setCompressTempFiles(true);
                     for (ExportSheetProvider provider : selected) {
-                        ExportSheetProvider.PreparedSheet sheet = withCurrentAccess(
+                        ExportSheetProvider.Prepared prepared = withCurrentAccess(
                                 detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester,
-                                () -> provider.prepareSheet(detail.section().getId()));
-                        sheet.writeTo(workbook);
+                                () -> provider.prepare(detail.section().getId()));
+                        prepared.sheet().writeTo(workbook);
+                        pendingFiles.add(prepared.files());
                     }
                     zip.putNextEntry(new ZipEntry(folder + folderName(detail) + "_학기결과.xlsx"));
                     workbook.write(zip);
@@ -141,11 +144,10 @@ public class SectionExportFacade {
                 }
                 zip.putNextEntry(new ZipEntry(folder + "제출원본/"));
                 zip.closeEntry();
-                for (ExportSheetProvider provider : selected) {
-                    ExportSheetProvider.PreparedFiles files = withCurrentAccess(
-                            detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester,
-                            () -> provider.prepareFiles(detail.section().getId()));
-                    files.writeTo(zip, folder);
+                for (ExportSheetProvider.PreparedFiles files : pendingFiles) {
+                    // 확정된 파일도 전송 직전에 권한을 다시 확인한다.
+                    withCurrentAccess(detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester, () -> files)
+                            .writeTo(zip, folder);
                 }
             }
             zip.putNextEntry(new ZipEntry(root + "README.txt"));
