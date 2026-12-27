@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.Semaphore;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -28,6 +30,8 @@ public final class PdfTemplate implements AutoCloseable {
     private static final int MAX_IMAGE_DIMENSION = 4_096;
     private static final long MAX_IMAGE_PIXELS = 16_000_000L;
     private static final int MAX_PDF_IMAGE_DIMENSION = 1_600;
+    // DB 조회와 별도로 디코딩·변환의 임시 버퍼가 동시에 쌓이지 않게 한다.
+    private static final Semaphore IMAGE_PROCESSING_PERMIT = new Semaphore(1, true);
 
     private final Document document;
     private final Font titleFont;
@@ -119,6 +123,12 @@ public final class PdfTemplate implements AutoCloseable {
     public record ParsedImage(Image image, String status) { }
 
     public static ParsedImage parseImage(byte[] bytes) {
+        try {
+            IMAGE_PROCESSING_PERMIT.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("이미지 처리 대기가 중단되었습니다.");
+        }
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) return new ParsedImage(null, "이미지 해석 실패");
@@ -146,6 +156,8 @@ public final class PdfTemplate implements AutoCloseable {
             return new ParsedImage(Image.getInstance(bytes), "확인됨");
         } catch (IOException | RuntimeException e) {
             return new ParsedImage(null, "이미지 해석 실패");
+        } finally {
+            IMAGE_PROCESSING_PERMIT.release();
         }
     }
 

@@ -7,6 +7,9 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
 
@@ -80,6 +83,28 @@ class PdfTemplateTest {
         assertThat(result.image().getImageMask()).isNotNull();
         assertThat(result.image().getImageMask().getWidth()).isEqualTo(1000f);
         assertThat(result.image().getImageMask().getHeight()).isEqualTo(500f);
+    }
+
+    @Test
+    void interruptedImageProcessingPreservesCancellationAndAllowsFollowingImages() throws Exception {
+        byte[] bytes = imageBytes(10, 10, "png");
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            executor.submit(() -> {
+                Thread.currentThread().interrupt();
+                try {
+                    assertThatThrownBy(() -> PdfTemplate.parseImage(bytes)).isInstanceOf(CancellationException.class);
+                    assertThat(Thread.currentThread().isInterrupted()).isTrue();
+                } finally {
+                    Thread.interrupted();
+                }
+            }).get(5, TimeUnit.SECONDS);
+            assertThat(executor.submit(() -> PdfTemplate.parseImage(bytes)).get(5, TimeUnit.SECONDS).status())
+                    .isEqualTo("확인됨");
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
     }
 
     private byte[] imageBytes(int width, int height, String format) throws IOException {
