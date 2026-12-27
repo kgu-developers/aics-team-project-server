@@ -225,7 +225,15 @@ class SectionExportImageTest {
                         try (var reader = new PdfReader(zip.readAllBytes())) {
                             boolean foundImage = false;
                             for (int page = 1; page <= reader.getNumberOfPages(); page++) {
-                                foundImage |= reader.getPageN(page).getAsDict(PdfName.RESOURCES).getAsDict(PdfName.XOBJECT) != null;
+                                var objects = reader.getPageN(page).getAsDict(PdfName.RESOURCES).getAsDict(PdfName.XOBJECT);
+                                if (objects == null) continue;
+                                for (var name : objects.getKeys()) {
+                                    var object = (com.lowagie.text.pdf.PdfDictionary) PdfReader.getPdfObject(objects.get(name));
+                                    if (!PdfName.IMAGE.equals(object.getAsName(PdfName.SUBTYPE))) continue;
+                                    assertThat(object.getAsNumber(PdfName.WIDTH).intValue()).isLessThanOrEqualTo(1600);
+                                    assertThat(object.getAsNumber(PdfName.HEIGHT).intValue()).isLessThanOrEqualTo(1600);
+                                    foundImage = true;
+                                }
                             }
                             assertThat(foundImage).isTrue();
                         }

@@ -3,13 +3,21 @@ package export.pdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+
+import javax.imageio.ImageIO;
 
 import com.lowagie.text.PageSize;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import kgu.developers.admin.export.pdf.PdfTemplate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PdfTemplateTest {
     @Test
@@ -39,5 +47,53 @@ class PdfTemplateTest {
         RuntimeException runtime = new IllegalStateException("저장소 실패");
         assertThatThrownBy(() -> PdfTemplate.render("제목", "문서 생성 실패", pdf -> { throw runtime; }))
                 .isSameAs(runtime);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1600,1,1600,1", "1601,1,801,1", "1,1601,1,801", "4096,1,1366,1",
+            "2000,1000,1000,500", "1000,2000,500,1000"})
+    void largeImagesAreSubsampledAndSmallImagesKeepTheirDimensions(
+            int width, int height, int expectedWidth, int expectedHeight) throws Exception {
+        var result = PdfTemplate.parseImage(imageBytes(width, height, "png"));
+
+        assertThat(result.status()).isEqualTo("확인됨");
+        assertThat(result.image()).isNotNull();
+        assertThat(result.image().getWidth()).isEqualTo((float) expectedWidth);
+        assertThat(result.image().getHeight()).isEqualTo((float) expectedHeight);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"png", "jpeg", "gif", "bmp"})
+    void subsamplingSupportsEveryAllowedImageFormat(String format) throws Exception {
+        var result = PdfTemplate.parseImage(imageBytes(2000, 1000, format));
+
+        assertThat(result.status()).isEqualTo("확인됨");
+        assertThat(result.image().getWidth()).isEqualTo(1000f);
+        assertThat(result.image().getHeight()).isEqualTo(500f);
+    }
+
+    @Test
+    void subsampledPngKeepsPartialTransparency() throws Exception {
+        var result = PdfTemplate.parseImage(imageBytes(2000, 1000, "png"));
+
+        assertThat(result.status()).isEqualTo("확인됨");
+        assertThat(result.image().getImageMask()).isNotNull();
+        assertThat(result.image().getImageMask().getWidth()).isEqualTo(1000f);
+        assertThat(result.image().getImageMask().getHeight()).isEqualTo(500f);
+    }
+
+    private byte[] imageBytes(int width, int height, String format) throws IOException {
+        var image = new BufferedImage(width, height,
+                "png".equals(format) ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(new Color(40, 90, 170, 128));
+            graphics.fillRect(0, 0, width, height);
+        } finally {
+            graphics.dispose();
+        }
+        var bytes = new ByteArrayOutputStream();
+        assertThat(ImageIO.write(image, format, bytes)).isTrue();
+        return bytes.toByteArray();
     }
 }

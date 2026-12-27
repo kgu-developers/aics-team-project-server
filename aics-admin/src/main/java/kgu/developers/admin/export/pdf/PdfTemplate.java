@@ -27,6 +27,7 @@ public final class PdfTemplate implements AutoCloseable {
     private static final byte[] FONT_BYTES = loadFont();
     private static final int MAX_IMAGE_DIMENSION = 4_096;
     private static final long MAX_IMAGE_PIXELS = 16_000_000L;
+    private static final int MAX_PDF_IMAGE_DIMENSION = 1_600;
 
     private final Document document;
     private final Font titleFont;
@@ -131,6 +132,13 @@ public final class PdfTemplate implements AutoCloseable {
                 if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION
                         || (long) width * height > MAX_IMAGE_PIXELS) {
                     return new ParsedImage(null, "이미지 크기 초과");
+                }
+                if (Math.max(width, height) > MAX_PDF_IMAGE_DIMENSION) {
+                    // 전체 해상도를 디코딩한 뒤 줄이면 동시 PDF 생성 시 힙을 소진할 수 있다.
+                    int sample = (Math.max(width, height) + MAX_PDF_IMAGE_DIMENSION - 1) / MAX_PDF_IMAGE_DIMENSION;
+                    var param = reader.getDefaultReadParam();
+                    param.setSourceSubsampling(sample, sample, 0, 0);
+                    return new ParsedImage(Image.getInstance(reader.read(0, param), null), "확인됨");
                 }
             } finally {
                 reader.dispose();
