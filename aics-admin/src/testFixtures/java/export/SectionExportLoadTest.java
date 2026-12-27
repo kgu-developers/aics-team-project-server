@@ -117,7 +117,7 @@ class SectionExportLoadTest {
         assertThat(entries).isEqualTo(3);
     }
 
-    private static class MeasuredTransactions extends AbstractPlatformTransactionManager {
+    static class MeasuredTransactions extends AbstractPlatformTransactionManager {
         final AtomicInteger active = new AtomicInteger();
         final AtomicInteger max = new AtomicInteger();
         final LongAdder nanos = new LongAdder();

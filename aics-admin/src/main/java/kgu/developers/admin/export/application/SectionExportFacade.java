@@ -134,7 +134,7 @@ public class SectionExportFacade {
                     for (ExportSheetProvider provider : selected) {
                         ExportSheetProvider.Prepared prepared = withCurrentAccess(
                                 detail.section().getId(), professorId, tokenIssuedAtMillis, year, semester,
-                                () -> provider.prepare(detail.section().getId()));
+                                () -> provider.prepare(detail.section().getId(), this::withQueryLimit));
                         prepared.sheet().writeTo(workbook);
                         pendingFiles.add(prepared.files());
                     }
