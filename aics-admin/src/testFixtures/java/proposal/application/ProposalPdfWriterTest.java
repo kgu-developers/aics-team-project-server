@@ -3,9 +3,12 @@ package proposal.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.never;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -134,31 +137,45 @@ class ProposalPdfWriterTest {
         var input = new InputStream() {
             int bytesRead;
             boolean closed;
+            boolean aborted;
 
             @Override
             public int read() {
+                if (bytesRead == 50 * 1024 * 1024) return -1;
                 bytesRead++;
                 return 0;
             }
 
             @Override
             public int read(byte[] bytes, int offset, int length) {
-                Arrays.fill(bytes, offset, offset + length, (byte) 0);
-                bytesRead += length;
-                return length;
+                if (length == 0) return 0;
+                int count = Math.min(length, 50 * 1024 * 1024 - bytesRead);
+                if (count == 0) return -1;
+                Arrays.fill(bytes, offset, offset + count, (byte) 0);
+                bytesRead += count;
+                return count;
             }
 
             @Override
-            public void close() { closed = true; }
+            public void close() {
+                if (!aborted) {
+                    byte[] buffer = new byte[8192];
+                    while (read(buffer, 0, buffer.length) != -1) { }
+                }
+                closed = true;
+            }
         };
         given(storage.download("large-key")).willReturn(input);
+        doAnswer(call -> { input.aborted = true; return null; }).when(storage).abortDownload(input);
         var team = sample(1L, "본문", "[{\"imageFileId\":1},{\"title\":\"다음 화면\"}]",
                 Map.of(1L, new ProposalExportData.Image("large.png", "확인됨", "large-key")));
 
         assertThat(textOf(render(team))).contains("large.png / 이미지 파일 크기 초과", "다음 화면")
                 .doesNotContain("이미지 해석 실패");
         assertThat(input.bytesRead).isEqualTo(10 * 1024 * 1024 + 1);
+        assertThat(input.aborted).isTrue();
         assertThat(input.closed).isTrue();
+        verify(storage).abortDownload(input);
     }
 
     @Test
@@ -172,6 +189,25 @@ class ProposalPdfWriterTest {
 
         assertThat(textOf(render(team))).contains("boundary.png / 확인됨")
                 .doesNotContain("이미지 파일 크기 초과", "이미지 해석 실패");
+        verify(storage, never()).abortDownload(org.mockito.ArgumentMatchers.any(InputStream.class));
+    }
+
+    @Test
+    void abortFailureStillAbortsPdfAndClosesStream() throws Exception {
+        var failure = new IOException("abort failed");
+        var input = new ByteArrayInputStream(new byte[10 * 1024 * 1024 + 1]) {
+            boolean closed;
+
+            @Override
+            public void close() { closed = true; }
+        };
+        given(storage.download("large-key")).willReturn(input);
+        doThrow(failure).when(storage).abortDownload(input);
+        var team = sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("large.png", "확인됨", "large-key")));
+
+        assertThatThrownBy(() -> render(team)).isInstanceOf(IllegalStateException.class).hasCause(failure);
+        assertThat(input.closed).isTrue();
     }
 
     @Test

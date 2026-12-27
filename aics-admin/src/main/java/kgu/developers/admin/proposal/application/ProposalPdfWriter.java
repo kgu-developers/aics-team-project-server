@@ -60,6 +60,7 @@ public final class ProposalPdfWriter {
                     try (InputStream input = storage.download(image.storageKey())) {
                         byte[] bytes = input.readNBytes(MAX_IMAGE_BYTES + 1);
                         if (bytes.length > MAX_IMAGE_BYTES) {
+                            storage.abortDownload(input);
                             status = "이미지 파일 크기 초과";
                         } else {
                             var result = PdfTemplate.parseImage(bytes);
