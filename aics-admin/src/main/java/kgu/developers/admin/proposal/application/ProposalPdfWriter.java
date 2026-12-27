@@ -2,6 +2,7 @@ package kgu.developers.admin.proposal.application;
 
 import java.io.InputStream;
 import java.util.List;
+import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lowagie.text.Image;
@@ -11,9 +12,12 @@ import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.project.application.query.ProposalExportData;
 
 public final class ProposalPdfWriter {
+    private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
     private ProposalPdfWriter() { }
 
-    public static byte[] render(ProposalExportData team, FileStorage storage) {
+    public static byte[] render(ProposalExportData team, FileStorage storage,
+            Function<Long, ProposalExportData.Image> currentImage) {
         var proposal = team.proposal();
         return PdfTemplate.render(proposal.title(), "제안서 PDF를 만들지 못했습니다.", pdf -> {
             pdf.title("프로젝트 제안서");
@@ -47,15 +51,21 @@ public final class ProposalPdfWriter {
                 pdf.field("화면 설명", value(screen, "description"));
                 Long id = ProposalExportData.imageId(screen);
                 var image = id == null ? null : team.images().get(id);
+                if (image != null && image.storageKey() != null) image = currentImage.apply(id);
                 String status = !screen.hasNonNull("imageFileId") ? "미등록"
                         : id == null ? "잘못된 파일 ID" : image == null ? "파일 없음 또는 삭제됨" : image.status();
                 Image parsed = null;
                 if (image != null && image.storageKey() != null) {
-                    // 저장소 실패는 그대로 던져 다운로드를 중단하고, 해석 실패만 사유로 남긴다.
+                    // 저장소 실패는 다운로드를 중단하고, 크기 초과·해석 실패는 사유로 남긴다.
                     try (InputStream input = storage.download(image.storageKey())) {
-                        var result = PdfTemplate.parseImage(input.readAllBytes());
-                        parsed = result.image();
-                        status = result.status();
+                        byte[] bytes = input.readNBytes(MAX_IMAGE_BYTES + 1);
+                        if (bytes.length > MAX_IMAGE_BYTES) {
+                            status = "이미지 파일 크기 초과";
+                        } else {
+                            var result = PdfTemplate.parseImage(bytes);
+                            parsed = result.image();
+                            status = result.status();
+                        }
                     }
                 }
                 pdf.field("이미지", image == null ? status : text(image.fileName()) + " / " + status);

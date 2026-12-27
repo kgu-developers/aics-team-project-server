@@ -10,7 +10,10 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
@@ -37,7 +40,7 @@ class ProposalPdfWriterTest {
     @Test
     void rendersKoreanProposalAndCurrentConsentWithoutTruncatingLongBody() throws Exception {
         var team = sample(1L, "가나다라마바사 ".repeat(6_000) + "설명끝문장", "[]", Map.of());
-        byte[] pdf = ProposalPdfWriter.render(team, storage);
+        byte[] pdf = render(team);
         try (PdfReader reader = new PdfReader(pdf)) {
             assertThat(reader.getNumberOfPages()).isGreaterThan(1);
         }
@@ -56,7 +59,7 @@ class ProposalPdfWriterTest {
                  {"imageFileId":2},{"imageFileId":3},{"imageFileId":"4"},{}]
                 """, Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "screen-key"),
                 2L, new ProposalExportData.Image(null, "팀 소유권 없음", null)));
-        byte[] pdf = ProposalPdfWriter.render(team, storage);
+        byte[] pdf = render(team);
         assertThat(textOf(pdf)).contains("메인 화면", "화면 설명", "screen.png", "팀 소유권 없음", "파일 없음 또는 삭제됨", "잘못된 파일 ID", "미등록");
         try (PdfReader reader = new PdfReader(pdf)) {
             boolean foundImage = false;
@@ -80,7 +83,7 @@ class ProposalPdfWriterTest {
         given(storage.download("bad-key")).willReturn(new ByteArrayInputStream(new byte[]{1, 2, 3}));
         var team = sample(1L, "본문", "[{\"imageFileId\":1}]",
                 Map.of(1L, new ProposalExportData.Image("bad.png", "확인됨", "bad-key")));
-        assertThat(textOf(ProposalPdfWriter.render(team, storage))).contains("bad.png / 이미지 해석 실패")
+        assertThat(textOf(render(team))).contains("bad.png / 이미지 해석 실패")
                 .doesNotContain("bad.png / 확인됨");
     }
 
@@ -98,7 +101,7 @@ class ProposalPdfWriterTest {
         var team = sample(1L, "본문", "[{\"imageFileId\":1},{\"title\":\"다음 화면\"}]",
                 Map.of(1L, new ProposalExportData.Image("large.png", "확인됨", "large-key")));
 
-        byte[] pdf = ProposalPdfWriter.render(team, storage);
+        byte[] pdf = render(team);
 
         assertThat(textOf(pdf)).contains("large.png / 이미지 크기 초과", "다음 화면")
                 .doesNotContain("이미지 해석 실패");
@@ -113,8 +116,8 @@ class ProposalPdfWriterTest {
     @Test
     void storageFailureStillAbortsPdf() {
         given(storage.download("key")).willThrow(new IllegalStateException("storage failed"));
-        assertThatThrownBy(() -> ProposalPdfWriter.render(sample(1L, "본문", "[{\"imageFileId\":1}]",
-                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key"))), storage))
+        assertThatThrownBy(() -> render(sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key")))))
                 .isInstanceOf(IllegalStateException.class).hasMessage("storage failed");
     }
 
@@ -123,7 +126,76 @@ class ProposalPdfWriterTest {
         var proposal = new ProposalExportData.Proposal(11L, null, null, null, null, null, null, null,
                 null, null, null, null, 0, null, null);
         var team = new ProposalExportData(7L, 1L, null, null, null, proposal, List.of(), List.of(), Map.of(), 2);
-        assertThat(textOf(ProposalPdfWriter.render(team, storage))).contains("미완료", "최소 ID 11", "나머지 제안서 및 승인 이력은 제외됨");
+        assertThat(textOf(render(team))).contains("미완료", "최소 ID 11", "나머지 제안서 및 승인 이력은 제외됨");
+    }
+
+    @Test
+    void oversizedStreamStopsAtByteBudgetAndIsClosedWithoutDecoding() throws Exception {
+        var input = new InputStream() {
+            int bytesRead;
+            boolean closed;
+
+            @Override
+            public int read() {
+                bytesRead++;
+                return 0;
+            }
+
+            @Override
+            public int read(byte[] bytes, int offset, int length) {
+                Arrays.fill(bytes, offset, offset + length, (byte) 0);
+                bytesRead += length;
+                return length;
+            }
+
+            @Override
+            public void close() { closed = true; }
+        };
+        given(storage.download("large-key")).willReturn(input);
+        var team = sample(1L, "본문", "[{\"imageFileId\":1},{\"title\":\"다음 화면\"}]",
+                Map.of(1L, new ProposalExportData.Image("large.png", "확인됨", "large-key")));
+
+        assertThat(textOf(render(team))).contains("large.png / 이미지 파일 크기 초과", "다음 화면")
+                .doesNotContain("이미지 해석 실패");
+        assertThat(input.bytesRead).isEqualTo(10 * 1024 * 1024 + 1);
+        assertThat(input.closed).isTrue();
+    }
+
+    @Test
+    void imageExactlyAtByteBudgetIsStillParsed() throws Exception {
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", png);
+        byte[] bytes = Arrays.copyOf(png.toByteArray(), 10 * 1024 * 1024);
+        given(storage.download("boundary-key")).willReturn(new ByteArrayInputStream(bytes));
+        var team = sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("boundary.png", "확인됨", "boundary-key")));
+
+        assertThat(textOf(render(team))).contains("boundary.png / 확인됨")
+                .doesNotContain("이미지 파일 크기 초과", "이미지 해석 실패");
+    }
+
+    @Test
+    void streamReadFailureStillAbortsPdfAndClosesStream() throws Exception {
+        var failure = new IOException("read failed");
+        var input = new InputStream() {
+            boolean closed;
+
+            @Override
+            public int read() throws IOException { throw failure; }
+
+            @Override
+            public void close() { closed = true; }
+        };
+        given(storage.download("key")).willReturn(input);
+        var team = sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key")));
+
+        assertThatThrownBy(() -> render(team)).isInstanceOf(IllegalStateException.class).hasCause(failure);
+        assertThat(input.closed).isTrue();
+    }
+
+    private byte[] render(ProposalExportData team) {
+        return ProposalPdfWriter.render(team, storage, team.images()::get);
     }
 
     static ProposalExportData sample(long teamId, String description, String screens,

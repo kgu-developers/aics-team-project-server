@@ -38,7 +38,8 @@ public class ProposalExportSheetProvider implements ExportSheetProvider {
             for (var team : written) {
                 String name = "제안서/팀" + team.teamId() + "_제안서_" + team.proposal().id() + ".pdf";
                 zip.putNextEntry(new ZipEntry(sectionFolder + name));
-                zip.write(ProposalPdfWriter.render(team, fileStorage));
+                zip.write(ProposalPdfWriter.render(team, fileStorage,
+                        imageId -> queryService.getCurrentImage(team.teamId(), imageId)));
                 zip.closeEntry();
             }
         });

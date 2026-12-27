@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -165,7 +166,7 @@ class ProposalExportSheetProviderTest {
     }
 
     @Test
-    void preparedFilesWriteCapturedDataWithoutAnotherQuery() throws Exception {
+    void preparedFilesWithoutImagesWriteCapturedDataWithoutAnotherQuery() throws Exception {
         given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문", "[]", Map.of())));
         var files = provider.prepareFiles(7L);
         given(query.getBySectionId(7L)).willThrow(new IllegalStateException("전송 중 조회 금지"));
@@ -176,10 +177,74 @@ class ProposalExportSheetProviderTest {
         verifyNoMoreInteractions(query);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"팀 소유권 없음", "파일 없음 또는 삭제됨", "지원하지 않는 이미지 형식"})
+    void imageInvalidatedAfterPreparationIsNotDownloaded(String status) throws Exception {
+        given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key")))));
+        var files = provider.prepareFiles(7L);
+        given(query.getCurrentImage(1L, 1L)).willReturn(new ProposalExportData.Image(null, status, null));
+
+        var output = new ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(output)) {
+            files.writeTo(zip, "분반07/");
+        }
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
+            zip.getNextEntry();
+            assertThat(ProposalPdfWriterTest.textOf(zip.readAllBytes())).contains(status);
+        }
+        verify(query).getCurrentImage(1L, 1L);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void withdrawalBetweenImagesPreventsNextDownload() throws Exception {
+        var first = new ProposalExportData.Image("first.png", "확인됨", "first-key");
+        var second = new ProposalExportData.Image("second.png", "확인됨", "second-key");
+        given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문",
+                "[{\"imageFileId\":1},{\"imageFileId\":2}]", Map.of(1L, first, 2L, second))));
+        given(query.getCurrentImage(1L, 1L)).willReturn(first);
+        given(query.getCurrentImage(1L, 2L)).willReturn(second);
+        given(storage.download("first-key")).willAnswer(call -> {
+            given(query.getCurrentImage(1L, 2L)).willReturn(new ProposalExportData.Image(null, "팀 소유권 없음", null));
+            return new ByteArrayInputStream(new byte[]{1, 2, 3});
+        });
+
+        try (var zip = archive(List.of("proposal"))) {
+            zip.getNextEntry();
+            zip.readAllBytes();
+            zip.getNextEntry();
+            zip.getNextEntry();
+            assertThat(ProposalPdfWriterTest.textOf(zip.readAllBytes())).contains("팀 소유권 없음");
+        }
+
+        var order = inOrder(query, storage);
+        order.verify(query).getBySectionId(7L);
+        order.verify(query).getCurrentImage(1L, 1L);
+        order.verify(storage).download("first-key");
+        order.verify(query).getCurrentImage(1L, 2L);
+        verifyNoMoreInteractions(storage);
+    }
+
+    @Test
+    void revalidationFailureAbortsArchiveBeforeDownload() throws Exception {
+        given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문", "[{\"imageFileId\":1}]",
+                Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key")))));
+        given(query.getCurrentImage(1L, 1L)).willThrow(new IllegalStateException("revalidation failed"));
+        var output = new ByteArrayOutputStream();
+
+        assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("proposal"), "professor", TOKEN_ISSUED_AT).writeTo(output))
+                .isInstanceOf(IllegalStateException.class).hasMessage("revalidation failed");
+        assertThat(new String(output.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("PK\u0005\u0006", "README.txt");
+        verifyNoInteractions(storage);
+    }
+
     @Test
     void storageFailureAbortsArchiveWithoutCompletionMarker() throws Exception {
         given(query.getBySectionId(7L)).willReturn(List.of(ProposalPdfWriterTest.sample(1L, "본문", "[{\"imageFileId\":1}]",
                 Map.of(1L, new ProposalExportData.Image("screen.png", "확인됨", "key")))));
+        given(query.getCurrentImage(1L, 1L)).willReturn(new ProposalExportData.Image("screen.png", "확인됨", "key"));
         given(storage.download("key")).willThrow(new IllegalStateException("storage failed"));
         var output = new ByteArrayOutputStream();
         assertThatThrownBy(() -> facade.download(2026, SemesterType.FALL, null, List.of("proposal"), "professor", TOKEN_ISSUED_AT).writeTo(output))
