@@ -29,7 +29,7 @@ public interface ExportSheetProvider {
         return new Prepared(prepareSheet(sectionId), prepareFiles(sectionId));
     }
 
-    // 반환된 파일 작업의 재검증 조회에 사용한다. 준비 중에는 이미 조회 제한을 보유한다.
+    // 반환된 파일 작업의 수신자 권한 확인·재검증 조회에 사용한다. 준비 중에는 이미 조회 제한을 보유한다.
     default Prepared prepare(Long sectionId, QueryExecutor queries) {
         return prepare(sectionId);
     }

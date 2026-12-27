@@ -42,7 +42,10 @@ import kgu.developers.domain.user.domain.User;
 import kgu.developers.globalutils.jwt.TokenRevocationStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -52,11 +55,12 @@ class SectionExportImageTest {
         var fixture = new Fixture(10);
         var revalidating = new CountDownLatch(2);
         var release = new CountDownLatch(1);
-        given(fixture.query.getCurrentImage(1L, 1L)).willAnswer(call -> fixture.imageTransaction.execute(status -> {
+        willAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             revalidating.countDown();
             await(release);
             return fixture.image;
-        }));
+        }).given(fixture.query).getCurrentImage(1L, 1L);
         var executor = Executors.newFixedThreadPool(5);
         var downloads = new ArrayList<java.util.concurrent.Future<?>>();
         try {
@@ -79,6 +83,29 @@ class SectionExportImageTest {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void imageLookupJoinsRecipientTransactionAndAlsoWorksWithoutOuterTransaction() throws Exception {
+        var fixture = new Fixture(10);
+        assertThat(fixture.transactionalQuery.getCurrentImage(1L, 1L)).isEqualTo(fixture.image);
+        assertThat(fixture.transactions.count.sum()).isEqualTo(1);
+        assertThat(fixture.transactions.active.get()).isZero();
+
+        fixture.transactions.reset();
+        var recipientTransaction = new TransactionTemplate(fixture.transactions);
+        recipientTransaction.setReadOnly(true);
+        recipientTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        recipientTransaction.execute(status -> {
+            assertThat(fixture.transactionalQuery.getCurrentImage(1L, 1L)).isEqualTo(fixture.image);
+            assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+            assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return null;
+        });
+        assertThat(fixture.transactions.count.sum()).isEqualTo(1);
+        assertThat(fixture.transactions.max.get()).isEqualTo(1);
+        assertThat(fixture.transactions.active.get()).isZero();
     }
 
     @Test
@@ -184,10 +211,10 @@ class SectionExportImageTest {
         final ProposalExportQueryService query = mock(ProposalExportQueryService.class);
         final FileStorage storage = mock(FileStorage.class);
         final SectionExportLoadTest.MeasuredTransactions transactions = new SectionExportLoadTest.MeasuredTransactions();
-        final TransactionTemplate imageTransaction = new TransactionTemplate(transactions);
         final ProposalExportData.Image image = new ProposalExportData.Image("screen.png", "확인됨", "image-key");
         final byte[] png;
         final SectionExportFacade facade;
+        final ProposalExportQueryService transactionalQuery;
 
         Fixture(int imageSide) throws Exception {
             var bytes = new ByteArrayOutputStream();
@@ -203,12 +230,19 @@ class SectionExportImageTest {
                     new ObjectMapper().readTree("[{\"imageFileId\":1}]"), null, null, null, null, null, 0, null, null);
             given(query.getBySectionId(1L)).willReturn(List.of(new ProposalExportData(
                     1L, 1L, "팀", null, null, proposal, List.of(), List.of(), Map.of(1L, image), 1)));
-            imageTransaction.setReadOnly(true);
-            imageTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-            imageTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            given(query.getCurrentImage(1L, 1L)).willAnswer(call -> imageTransaction.execute(status -> image));
+            given(query.getCurrentImage(1L, 1L)).willAnswer(call -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                return image;
+            });
             given(storage.download("image-key")).willAnswer(call -> new ByteArrayInputStream(png));
-            facade = new SectionExportFacade(sections, List.of(new ProposalExportSheetProvider(query, storage)),
+            var proxy = new ProxyFactory(query);
+            proxy.setProxyTargetClass(true);
+            var interceptor = new TransactionInterceptor();
+            interceptor.setTransactionManager(transactions);
+            interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+            proxy.addAdvice(interceptor);
+            transactionalQuery = (ProposalExportQueryService) proxy.getProxy();
+            facade = new SectionExportFacade(sections, List.of(new ProposalExportSheetProvider(transactionalQuery, storage)),
                     Clock.systemUTC(), transactions, users, mock(TokenRevocationStore.class));
         }
 

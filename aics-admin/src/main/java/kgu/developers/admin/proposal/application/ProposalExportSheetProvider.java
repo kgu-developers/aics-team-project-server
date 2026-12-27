@@ -43,9 +43,12 @@ public class ProposalExportSheetProvider implements ExportSheetProvider {
         return new Prepared(workbook -> ProposalExportSheetWriter.write(workbook, data), (zip, sectionFolder) -> {
             for (var team : written) {
                 String name = "제안서/팀" + team.teamId() + "_제안서_" + team.proposal().id() + ".pdf";
+                byte[] pdf = ProposalPdfWriter.render(team, fileStorage,
+                        imageId -> queries.execute(() -> queryService.getCurrentImage(team.teamId(), imageId)));
+                // 렌더링 중 권한이 철회됐다면 PDF entry도 기록하지 않는다.
+                queries.execute(() -> null);
                 zip.putNextEntry(new ZipEntry(sectionFolder + name));
-                zip.write(ProposalPdfWriter.render(team, fileStorage,
-                        imageId -> queries.execute(() -> queryService.getCurrentImage(team.teamId(), imageId))));
+                zip.write(pdf);
                 zip.closeEntry();
             }
         });

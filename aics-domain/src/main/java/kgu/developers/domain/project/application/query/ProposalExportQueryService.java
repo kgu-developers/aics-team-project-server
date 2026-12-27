@@ -35,7 +35,6 @@ import kgu.developers.domain.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -63,8 +62,8 @@ public class ProposalExportQueryService {
         return List.copyOf(result);
     }
 
-    // 준비 시점 이후의 철회·삭제도 반영하고, 파일 다운로드는 이 트랜잭션이 끝난 뒤 수행한다.
-    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
+    // 수신자 권한 확인과 같은 스냅샷에서 조회하고, 다운로드는 트랜잭션이 끝난 뒤 수행한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProposalExportData.Image getCurrentImage(Long teamId, Long imageId) {
         Set<String> memberIds = memberRepository.findAllByTeamId(teamId).stream()
             .map(TeamMember::getUserId).collect(toSet());
