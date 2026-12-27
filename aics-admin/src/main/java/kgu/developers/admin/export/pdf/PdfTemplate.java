@@ -1,9 +1,14 @@
 package kgu.developers.admin.export.pdf;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
@@ -20,6 +25,8 @@ import com.lowagie.text.pdf.PdfWriter;
 
 public final class PdfTemplate implements AutoCloseable {
     private static final byte[] FONT_BYTES = loadFont();
+    private static final int MAX_IMAGE_DIMENSION = 4_096;
+    private static final long MAX_IMAGE_PIXELS = 16_000_000L;
 
     private final Document document;
     private final Font titleFont;
@@ -108,12 +115,29 @@ public final class PdfTemplate implements AutoCloseable {
         document.add(table);
     }
 
-    // 업로드 검증은 헤더만 확인하므로 손상·미지원 변형은 null로 돌려 호출부가 사유를 표시하게 한다.
-    public static Image parseImage(byte[] bytes) {
-        try {
-            return Image.getInstance(bytes);
+    public record ParsedImage(Image image, String status) { }
+
+    public static ParsedImage parseImage(byte[] bytes) {
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return new ParsedImage(null, "이미지 해석 실패");
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0) return new ParsedImage(null, "이미지 해석 실패");
+                // 제출물로 업로드한 파일도 참조할 수 있으므로 디코딩 전에 화면 이미지 업로드와 같은 제한을 적용한다.
+                if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION
+                        || (long) width * height > MAX_IMAGE_PIXELS) {
+                    return new ParsedImage(null, "이미지 크기 초과");
+                }
+            } finally {
+                reader.dispose();
+            }
+            return new ParsedImage(Image.getInstance(bytes), "확인됨");
         } catch (IOException | RuntimeException e) {
-            return null;
+            return new ParsedImage(null, "이미지 해석 실패");
         }
     }
 

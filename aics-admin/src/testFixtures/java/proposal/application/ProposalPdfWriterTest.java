@@ -10,8 +10,10 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.CRC32;
 
 import javax.imageio.ImageIO;
 
@@ -26,6 +28,8 @@ import kgu.developers.domain.project.application.query.ProposalExportData;
 import kgu.developers.domain.project.domain.ApprovalStatus;
 import kgu.developers.domain.project.domain.ProposalSectionType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ProposalPdfWriterTest {
     private final FileStorage storage = mock(FileStorage.class);
@@ -78,6 +82,32 @@ class ProposalPdfWriterTest {
                 Map.of(1L, new ProposalExportData.Image("bad.png", "확인됨", "bad-key")));
         assertThat(textOf(ProposalPdfWriter.render(team, storage))).contains("bad.png / 이미지 해석 실패")
                 .doesNotContain("bad.png / 확인됨");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"4097, 1", "1, 4097", "4001, 4000", "12000, 12000", "20000, 20000"})
+    void oversizedImageIsRejectedBeforeDecodingAndPdfContinues(int width, int height) throws Exception {
+        // 픽셀 데이터 없이 헤더만 제공해 디코딩에 진입하면 해석 실패가 되도록 한다.
+        ByteBuffer png = ByteBuffer.allocate(33);
+        png.putLong(0x89504E470D0A1A0AL).putInt(13).putInt(0x49484452);
+        png.putInt(width).putInt(height).put(new byte[]{8, 2, 0, 0, 0});
+        CRC32 crc = new CRC32();
+        crc.update(png.array(), 12, 17);
+        png.putInt((int) crc.getValue());
+        given(storage.download("large-key")).willReturn(new ByteArrayInputStream(png.array()));
+        var team = sample(1L, "본문", "[{\"imageFileId\":1},{\"title\":\"다음 화면\"}]",
+                Map.of(1L, new ProposalExportData.Image("large.png", "확인됨", "large-key")));
+
+        byte[] pdf = ProposalPdfWriter.render(team, storage);
+
+        assertThat(textOf(pdf)).contains("large.png / 이미지 크기 초과", "다음 화면")
+                .doesNotContain("이미지 해석 실패");
+        try (PdfReader reader = new PdfReader(pdf)) {
+            for (int page = 1; page <= reader.getNumberOfPages(); page++) {
+                assertThat(reader.getPageN(page).getAsDict(PdfName.RESOURCES).getAsDict(PdfName.XOBJECT))
+                        .isNull();
+            }
+        }
     }
 
     @Test

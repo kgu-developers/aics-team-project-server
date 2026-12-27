@@ -53,9 +53,10 @@ public final class ProposalPdfWriter {
                 if (image != null && image.storageKey() != null) {
                     // 저장소 실패는 그대로 던져 다운로드를 중단하고, 해석 실패만 사유로 남긴다.
                     try (InputStream input = storage.download(image.storageKey())) {
-                        parsed = PdfTemplate.parseImage(input.readAllBytes());
+                        var result = PdfTemplate.parseImage(input.readAllBytes());
+                        parsed = result.image();
+                        status = result.status();
                     }
-                    if (parsed == null) status = "이미지 해석 실패";
                 }
                 pdf.field("이미지", image == null ? status : text(image.fileName()) + " / " + status);
                 if (parsed != null) pdf.image(parsed);
