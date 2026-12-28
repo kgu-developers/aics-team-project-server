@@ -11,7 +11,7 @@ dependencies {
     implementation project(':aics-common')
     implementation project(':aics-infra')
     implementation project(':aics-global-utils')
-    // 회의록 본문을 PDF로 내보내기 위해 사용한다(한글은 resources/fonts의 나눔고딕을 PDF에 포함).
+    // 회의록·제안서를 공통 틀의 PDF로 내보내기 위해 사용한다(한글은 resources/fonts의 나눔고딕을 PDF에 포함).
     implementation 'com.github.librepdf:openpdf:2.0.7'
 
     testFixturesImplementation 'com.github.librepdf:openpdf:2.0.7'

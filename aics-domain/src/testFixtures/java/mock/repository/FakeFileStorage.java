@@ -1,6 +1,7 @@
 package mock.repository;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
@@ -51,5 +52,10 @@ public class FakeFileStorage implements FileStorage {
     @Override
     public InputStream download(String storageKey) {
         return new ByteArrayInputStream(("fake content: " + storageKey).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public void abortDownload(InputStream input) throws IOException {
+        input.close();
     }
 }

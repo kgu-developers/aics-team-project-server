@@ -106,7 +106,7 @@ class SectionExportBundleTest {
         given(audit.getSectionActivities(eq(7L), any())).willReturn(Page.empty());
         given(peer.getBySectionId(7L)).willReturn(new PeerEvaluationExportData(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of()));
-        try (var workbook = download(List.of(), new ProposalExportSheetProvider(proposals))) {
+        try (var workbook = download(List.of(), new ProposalExportSheetProvider(proposals, storage))) {
             assertThat(workbook).extracting(sheet -> sheet.getSheetName()).containsExactlyInAnyOrder(
                     "제안서목록", "제안서본문", "제안서데이터", "제안서화면", "제안서링크", "제안서작성현황", "제안서팀원동의",
                     "감사 로그", "마일스톤", "필수 산출물", "중간보고서", "성적", "팀 발표평가 항목", "교수 발표평가", "학생 발표평가",

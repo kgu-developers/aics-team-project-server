@@ -214,7 +214,7 @@ class ProposalExportSheetWriterTest {
         return new ProposalExportData(7L, 1L, "팀", "팀 규칙", "정기 회의", proposal,
             List.of(new ProposalExportData.Member("00123", "김학생", true, "개발", LocalDateTime.of(2026, 12, 18, 15, 0))),
             List.of(new ProposalExportData.Section(ProposalSectionType.TOPIC, null, null, null, null)),
-            Map.of(5L, new ProposalExportData.Image("screen.png", "확인됨")), 1);
+            Map.of(5L, new ProposalExportData.Image("screen.png", "확인됨", "screen-key")), 1);
     }
 
     private int column(Sheet sheet, String header) {

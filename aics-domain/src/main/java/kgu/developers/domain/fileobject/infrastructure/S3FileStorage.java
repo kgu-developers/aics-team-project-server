@@ -13,6 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.fileobject.exception.FileUploadFailedException;
 import lombok.RequiredArgsConstructor;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
@@ -95,6 +96,11 @@ public class S3FileStorage implements FileStorage {
                 .bucket(bucket)
                 .key(storageKey)
                 .build());
+    }
+
+    @Override
+    public void abortDownload(InputStream input) {
+        ((ResponseInputStream<?>) input).abort();
     }
 
     private String sanitize(String fileName) {

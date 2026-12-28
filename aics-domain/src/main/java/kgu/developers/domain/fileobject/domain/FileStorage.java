@@ -1,5 +1,6 @@
 package kgu.developers.domain.fileobject.domain;
 
+import java.io.IOException;
 import java.io.InputStream;
 
 import org.springframework.web.multipart.MultipartFile;
@@ -18,4 +19,7 @@ public interface FileStorage {
     String presignedUrl(String storageKey);
 
     InputStream download(String storageKey);
+
+    // download에서 반환받은 스트림의 남은 본문을 읽지 않고 다운로드를 중단한다.
+    void abortDownload(InputStream input) throws IOException;
 }

@@ -22,6 +22,7 @@ import java.util.zip.ZipInputStream;
 import kgu.developers.admin.export.application.SectionExportFacade;
 import kgu.developers.admin.proposal.application.ProposalExportSheetProvider;
 import kgu.developers.domain.course.domain.SemesterType;
+import kgu.developers.domain.fileobject.domain.FileStorage;
 import kgu.developers.domain.auth.domain.LoginRole;
 import kgu.developers.domain.project.application.query.ProposalExportData;
 import kgu.developers.domain.project.application.query.ProposalExportQueryService;
@@ -61,7 +62,7 @@ class SectionExportLoadTest {
             TimeUnit.MILLISECONDS.sleep(40);
             return data;
         });
-        var facade = new SectionExportFacade(sections, List.of(new ProposalExportSheetProvider(query)),
+        var facade = new SectionExportFacade(sections, List.of(new ProposalExportSheetProvider(query, mock(FileStorage.class))),
                 Clock.systemUTC(), transactions, users, revocations);
         for (int i = 0; i < 8; i++) download(facade);
         System.out.println("EXPORT_LOAD clients,requests,seconds,requests_per_second,mean_ms,p95_ms,max_transactions,mean_transaction_ms");
@@ -116,14 +117,17 @@ class SectionExportLoadTest {
         assertThat(entries).isEqualTo(3);
     }
 
-    private static class MeasuredTransactions extends AbstractPlatformTransactionManager {
+    static class MeasuredTransactions extends AbstractPlatformTransactionManager {
         final AtomicInteger active = new AtomicInteger();
         final AtomicInteger max = new AtomicInteger();
         final LongAdder nanos = new LongAdder();
         final LongAdder count = new LongAdder();
         final ThreadLocal<Long> started = new ThreadLocal<>();
-        protected Object doGetTransaction() { return new Object(); }
+        final ThreadLocal<Object> current = new ThreadLocal<>();
+        protected Object doGetTransaction() { return current.get() == null ? new Object() : current.get(); }
+        protected boolean isExistingTransaction(Object transaction) { return current.get() == transaction; }
         protected void doBegin(Object transaction, TransactionDefinition definition) {
+            current.set(transaction);
             max.accumulateAndGet(active.incrementAndGet(), Math::max);
             started.set(System.nanoTime());
         }
@@ -133,6 +137,7 @@ class SectionExportLoadTest {
             nanos.add(System.nanoTime() - started.get());
             count.increment();
             started.remove();
+            current.remove();
             active.decrementAndGet();
         }
         void reset() { max.set(0); nanos.reset(); count.reset(); }

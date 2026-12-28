@@ -34,6 +34,7 @@ import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -59,6 +60,15 @@ public class ProposalExportQueryService {
             result.addAll(loadBatch(teams.subList(start, Math.min(start + BATCH_SIZE, teams.size()))));
         }
         return List.copyOf(result);
+    }
+
+    // 수신자 권한 확인과 같은 스냅샷에서 조회하고, 다운로드는 트랜잭션이 끝난 뒤 수행한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ProposalExportData.Image getCurrentImage(Long teamId, Long imageId) {
+        Set<String> memberIds = memberRepository.findAllByTeamId(teamId).stream()
+            .map(TeamMember::getUserId).collect(toSet());
+        FileObject file = fileRepository.findById(imageId).orElse(null);
+        return image(file, memberIds);
     }
 
     private List<ProposalExportData> loadBatch(List<Team> teams) {
@@ -131,13 +141,7 @@ public class ProposalExportQueryService {
                 Long id = ProposalExportData.imageId(screen);
                 if (id == null) continue;
                 FileObject file = files.get(id);
-                ProposalExportData.Image image;
-                if (file == null) image = new ProposalExportData.Image(null, "파일 없음 또는 삭제됨");
-                else if (!memberIds.contains(file.getUploadedBy())) image = new ProposalExportData.Image(null, "팀 소유권 없음");
-                else if (file.getContentType() == null || !IMAGE_TYPES.contains(file.getContentType())) {
-                    image = new ProposalExportData.Image(null, "지원하지 않는 이미지 형식");
-                } else image = new ProposalExportData.Image(file.getFileName(), "확인됨");
-                images.put(id, image);
+                images.put(id, image(file, memberIds));
             }
         }
         var proposal = new ProposalExportData.Proposal(project.getId(), project.getTopicCandidateId(), project.getTitle(),
@@ -147,6 +151,15 @@ public class ProposalExportQueryService {
             project.getCreatedAt(), project.getUpdatedAt());
         return new ProposalExportData(team.getSectionId(), team.getId(), team.getName(), team.getKickoffRule(),
             team.getMeetingSchedule(), proposal, exportedMembers, exportedSections, Map.copyOf(images), activeProjectCount);
+    }
+
+    private static ProposalExportData.Image image(FileObject file, Set<String> memberIds) {
+        if (file == null) return new ProposalExportData.Image(null, "파일 없음 또는 삭제됨", null);
+        if (!memberIds.contains(file.getUploadedBy())) return new ProposalExportData.Image(null, "팀 소유권 없음", null);
+        if (file.getContentType() == null || !IMAGE_TYPES.contains(file.getContentType())) {
+            return new ProposalExportData.Image(null, "지원하지 않는 이미지 형식", null);
+        }
+        return new ProposalExportData.Image(file.getFileName(), "확인됨", file.getStorageKey());
     }
 
     private static String name(Map<String, User> users, String id) {

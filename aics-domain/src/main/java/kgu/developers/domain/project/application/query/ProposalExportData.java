@@ -24,7 +24,7 @@ public record ProposalExportData(
     public record Section(ProposalSectionType type, String assigneeId, String assigneeName,
                           Long contentVersion, LocalDateTime completedAt) { }
 
-    public record Image(String fileName, String status) { }
+    public record Image(String fileName, String status, String storageKey) { }
 
     // 조회와 엑셀이 같은 기준으로 화면 이미지 ID를 판정한다. 없거나 잘못된 값이면 null.
     public static Long imageId(JsonNode screen) {

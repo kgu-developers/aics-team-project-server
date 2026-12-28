@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.LongStream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +32,7 @@ import kgu.developers.domain.user.application.query.UserQueryService;
 import kgu.developers.domain.user.domain.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ProposalExportQueryServiceTest {
@@ -117,6 +119,10 @@ class ProposalExportQueryServiceTest {
 
         assertThat(row.images().get(1L).fileName()).isEqualTo("image1.png");
         assertThat(row.images().get(1L).status()).isEqualTo("확인됨");
+        assertThat(row.images().get(1L).storageKey()).isEqualTo("private/1");
+        for (long id : List.of(2L, 3L, 4L, 5L)) {
+            assertThat(row.images().get(id).storageKey()).isNull();
+        }
         assertThat(row.images().get(2L).fileName()).isNull();
         assertThat(row.images().get(2L).status()).isEqualTo("팀 소유권 없음");
         assertThat(row.images().get(3L).fileName()).isNull();
@@ -124,6 +130,42 @@ class ProposalExportQueryServiceTest {
         assertThat(row.images().get(5L).status()).isEqualTo("파일 없음 또는 삭제됨");
         assertThat(row.proposal().screenConfiguration().get(0).has("imageUrl")).isFalse();
         assertThat(project.getScreenConfiguration().get(0).has("imageUrl")).isTrue();
+    }
+
+    @Test
+    void currentImageStopsReturningStorageKeyAfterMemberWithdrawal() {
+        given(members.findAllByTeamId(1L)).willReturn(List.of(member(1L, "001")), List.of());
+        given(files.findById(1L)).willReturn(Optional.of(image(1L, "001", "image/png")));
+
+        assertThat(service.getCurrentImage(1L, 1L).storageKey()).isEqualTo("private/1");
+        var withdrawn = service.getCurrentImage(1L, 1L);
+        assertThat(withdrawn.storageKey()).isNull();
+        assertThat(withdrawn.status()).isEqualTo("팀 소유권 없음");
+    }
+
+    @Test
+    void currentImageStopsReturningStorageKeyAfterFileDeletion() {
+        given(members.findAllByTeamId(1L)).willReturn(List.of(member(1L, "001")));
+        given(files.findById(1L)).willReturn(Optional.of(image(1L, "001", "image/png")), Optional.empty());
+
+        assertThat(service.getCurrentImage(1L, 1L).storageKey()).isEqualTo("private/1");
+        var deleted = service.getCurrentImage(1L, 1L);
+        assertThat(deleted.storageKey()).isNull();
+        assertThat(deleted.status()).isEqualTo("파일 없음 또는 삭제됨");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"text/plain", "image/svg+xml"})
+    void currentImageRejectsChangedOrMissingContentType(String type) {
+        given(members.findAllByTeamId(1L)).willReturn(List.of(member(1L, "001")));
+        given(files.findById(1L)).willReturn(Optional.of(image(1L, "001", "image/png")),
+                Optional.of(image(1L, "001", type)));
+
+        assertThat(service.getCurrentImage(1L, 1L).storageKey()).isEqualTo("private/1");
+        var unsupported = service.getCurrentImage(1L, 1L);
+        assertThat(unsupported.storageKey()).isNull();
+        assertThat(unsupported.status()).isEqualTo("지원하지 않는 이미지 형식");
     }
 
     @Test
