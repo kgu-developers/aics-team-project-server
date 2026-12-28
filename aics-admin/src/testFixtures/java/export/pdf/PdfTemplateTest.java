@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.awt.image.IndexColorModel;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.concurrent.CancellationException;
@@ -83,6 +84,26 @@ class PdfTemplateTest {
         assertThat(result.image().getImageMask()).isNotNull();
         assertThat(result.image().getImageMask().getWidth()).isEqualTo(1000f);
         assertThat(result.image().getImageMask().getHeight()).isEqualTo(500f);
+    }
+
+    @Test
+    void ignoringOptionalMetadataKeepsPalettePngTransparency() throws Exception {
+        var palette = new IndexColorModel(8, 3,
+                new byte[]{0, 40, 90}, new byte[]{0, 90, (byte) 170}, new byte[]{0, (byte) 170, 40},
+                new byte[]{0, (byte) 128, (byte) 255});
+        var image = new BufferedImage(2000, 2, BufferedImage.TYPE_BYTE_INDEXED, palette);
+        image.getRaster().setSample(0, 0, 0, 1);
+        image.getRaster().setSample(2, 0, 0, 2);
+        var bytes = new ByteArrayOutputStream();
+        assertThat(ImageIO.write(image, "png", bytes)).isTrue();
+
+        var result = PdfTemplate.parseImage(bytes.toByteArray());
+
+        assertThat(result.status()).isEqualTo("확인됨");
+        assertThat(result.image().getWidth()).isEqualTo(1000f);
+        assertThat(result.image().getHeight()).isEqualTo(1f);
+        assertThat(result.image().getImageMask()).isNotNull();
+        assertThat(result.image().getImageMask().getRawData()).startsWith((byte) 128, (byte) 255, (byte) 0);
     }
 
     @Test

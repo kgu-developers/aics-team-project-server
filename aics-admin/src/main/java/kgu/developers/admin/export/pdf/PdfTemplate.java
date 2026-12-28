@@ -134,7 +134,7 @@ public final class PdfTemplate implements AutoCloseable {
             if (!readers.hasNext()) return new ParsedImage(null, "이미지 해석 실패");
             ImageReader reader = readers.next();
             try {
-                reader.setInput(input);
+                reader.setInput(input, false, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width <= 0 || height <= 0) return new ParsedImage(null, "이미지 해석 실패");
