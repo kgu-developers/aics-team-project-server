@@ -75,7 +75,8 @@ cp -n .env.example .env
 | `FILE_SECRET_KEY` | UTF-8 기준 16·24·32바이트. `openssl rand -hex 16`으로 32바이트 문자열 생성 가능 |
 
 세 서버는 같은 JWT 키와 발급자 값을 사용해야 합니다.
-`local` 프로필은 루트 또는 상위 디렉터리의 `.env`를 읽으므로 별도로 `source`할 필요는 없습니다.
+`local` 프로필은 루트 또는 상위 디렉터리의 `.env`에서 위 키와 아래 DB·Redis 설정을 읽습니다.
+이 값들은 별도로 `source`할 필요가 없습니다.
 DB나 Redis 설정이 기본값과 다르다면 같은 파일에 `DB_HOST`, `DB_PORT`, `DB_NAME`,
 `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`를 추가합니다.
 
@@ -118,7 +119,15 @@ DB나 Redis 설정이 기본값과 다르다면 같은 파일에 `DB_HOST`, `DB_
 브라우저에서는 쿠키가 전달되도록 `credentials: 'include'`를 사용합니다.
 로그인을 제외한 상태 변경 요청에는 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더에도 담아야 합니다.
 프론트엔드 주소가 기본 허용 주소인 `http://localhost:5173`, `http://localhost:3000`과 다르면
-`CORS_ALLOWED_ORIGINS`를 설정하세요.
+각 서버를 실행할 터미널에서 먼저 `CORS_ALLOWED_ORIGINS`를 셸 환경변수로 설정하세요.
+허용할 주소를 쉼표로 구분하며, 아래는 `http://localhost:4000`을 함께 허용하는 예시입니다.
+
+```bash
+export CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000,http://localhost:4000
+```
+
+이 값은 `.env`에 `CORS_ALLOWED_ORIGINS`로 적는 것만으로는 적용되지 않습니다.
+이미 실행 중인 서버는 환경변수를 설정한 터미널에서 재시작하세요.
 
 ## 빌드와 테스트
 
