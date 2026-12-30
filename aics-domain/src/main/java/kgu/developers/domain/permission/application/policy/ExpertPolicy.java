@@ -10,8 +10,8 @@ public class ExpertPolicy {
         return context -> false;
     }
 
-    public AccessRule canEvaluateForm() {
-        // TODO: 산업체 전문가 평가 권한 확정 후 구현
+    public AccessRule canDownloadForm() {
+        // TODO: 산업체 전문가 다운로드 권한 확정 후 구현
         return context -> false;
     }
 }

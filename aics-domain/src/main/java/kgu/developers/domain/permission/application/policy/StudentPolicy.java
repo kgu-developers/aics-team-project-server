@@ -26,18 +26,21 @@ public class StudentPolicy {
 
     public AccessRule isTeamMember() {
         return context ->
-                teamMemberRepository.findActiveBySectionIdAndUserId(
+                context.teamId() != null && teamMemberRepository.findActiveBySectionIdAndUserId(
                     context.sectionId(),
                     context.userId()
-                ).isPresent();
+                )
+                .filter(member -> context.teamId().equals(member.getTeamId()))
+                .isPresent();
     }
 
     public AccessRule isTeamLeader() {
         return context ->
-                teamMemberRepository.findActiveBySectionIdAndUserId(
+                context.teamId() != null && teamMemberRepository.findActiveBySectionIdAndUserId(
                     context.sectionId(),
                     context.userId()
                 )
+                .filter(member -> context.teamId().equals(member.getTeamId()))
                 .filter(TeamMember::isLeader)
                 .isPresent();
     }
