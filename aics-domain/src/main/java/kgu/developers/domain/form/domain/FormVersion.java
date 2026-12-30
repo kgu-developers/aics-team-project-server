@@ -9,7 +9,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import kgu.developers.common.json.JsonConverter;
-import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,8 +24,6 @@ import org.hibernate.type.SqlTypes;
     )
 )
 @Getter
-@Builder
-@AllArgsConstructor
 @NoArgsConstructor(access = PROTECTED)
 public class FormVersion {
   @Id
@@ -55,12 +52,24 @@ public class FormVersion {
   @Column(name = "published_at")
   private LocalDateTime publishedAt;
 
+  @Builder
+  public FormVersion(Long id, Form form, int version, JsonNode schema,
+      FormVersionStatus status, Long lockVersion, LocalDateTime publishedAt) {
+    this.id = id;
+    this.form = form;
+    this.version = version;
+    this.schema = schema == null ? null : schema.deepCopy();
+    this.status = status;
+    this.lockVersion = lockVersion;
+    this.publishedAt = publishedAt;
+  }
+
   public static FormVersion create(Form form, int version, JsonNode schema, FormVersionStatus status) {
     FormSchemaValidator.validate(schema, form == null ? null : form.getId(), version);
     return FormVersion.builder()
         .form(form)
         .version(version)
-        .schema(schema.deepCopy())
+        .schema(schema)
         .status(status)
         .build();
   }

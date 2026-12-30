@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDateTime;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import kgu.developers.domain.form.domain.FieldComponentType;
 import kgu.developers.domain.form.domain.FieldDataType;
@@ -19,6 +22,36 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class FormSchemaTest {
   private static final Form FORM = Form.builder().id(1L).build();
+  private static final LocalDateTime PUBLISHED_AT = LocalDateTime.of(2026, 12, 30, 14, 0);
+
+  @ParameterizedTest
+  @MethodSource("publishedConstructionPaths")
+  void copiesSchemaBeforeFirstSave(Function<JsonNode, FormVersion> construct) {
+    var original = schema(1L, 1, "게시된 신청서");
+    var expected = original.deepCopy();
+    FormVersion version = construct.apply(original);
+
+    original.put("title", "외부에서 수정한 제목");
+    ((ObjectNode) field(original, 0).path("props")).put("maxLength", 1);
+
+    assertThat(version.getSchema()).isEqualTo(expected);
+    assertThat(version.getStatus()).isEqualTo(FormVersionStatus.PUBLISHED);
+    assertThat(version.getPublishedAt()).isEqualTo(PUBLISHED_AT);
+  }
+
+  static Stream<Function<JsonNode, FormVersion>> publishedConstructionPaths() {
+    return Stream.of(
+        schema -> FormVersion.builder()
+            .form(FORM)
+            .version(1)
+            .schema(schema)
+            .status(FormVersionStatus.PUBLISHED)
+            .publishedAt(PUBLISHED_AT)
+            .build(),
+        schema -> new FormVersion(null, FORM, 1, schema,
+            FormVersionStatus.PUBLISHED, null, PUBLISHED_AT)
+    );
+  }
 
   @Test
   void acceptsFullDynamicFormAndDecimalSlider() {
