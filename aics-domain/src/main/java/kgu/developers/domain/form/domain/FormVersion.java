@@ -66,6 +66,9 @@ public class FormVersion {
   }
 
   public void updateSchema(JsonNode schema) {
+    if (status != FormVersionStatus.DRAFT) {
+      throw new IllegalStateException("임시 저장 상태의 버전만 스키마를 수정할 수 있습니다.");
+    }
     FormSchemaValidator.validate(schema, form == null ? null : form.getId(), version);
     this.schema = schema;
   }

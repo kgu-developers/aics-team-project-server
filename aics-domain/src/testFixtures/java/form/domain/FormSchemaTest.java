@@ -14,6 +14,7 @@ import kgu.developers.domain.form.domain.FormVersion;
 import kgu.developers.domain.form.domain.FormVersionStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class FormSchemaTest {
@@ -63,6 +64,17 @@ class FormSchemaTest {
         s -> field(s, 0).put("id", 0),
         s -> field(s, 0).put("displayOrder", Long.MAX_VALUE)
     );
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = FormVersionStatus.class, names = "DRAFT", mode = EnumSource.Mode.EXCLUDE)
+  void rejectsSchemaUpdateUnlessDraft(FormVersionStatus status) {
+    var original = schema(1L, 1, "신청서");
+    FormVersion version = FormVersion.create(FORM, 1, original, status);
+
+    assertThatThrownBy(() -> version.updateSchema(schema(1L, 1, "수정본")))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(version.getSchema()).isEqualTo(original);
   }
 
   @Test
