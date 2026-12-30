@@ -169,14 +169,19 @@ class FormPersistenceTest {
   }
 
   @Test
-  void validatesSchemaBeforeFlushingInPlaceJsonChanges() {
+  void ignoresChangesToReturnedOrPassedSchema() {
     Form form = persistForm();
+    var passed = schema(form.getId(), 1, "초안");
     FormVersion version = versions.saveAndFlush(FormVersion.create(
-        form, 1, schema(form.getId(), 1, "초안"), FormVersionStatus.DRAFT));
-    ((com.fasterxml.jackson.databind.node.ObjectNode) version.getSchema()).put("version", 2);
+        form, 1, passed, FormVersionStatus.PUBLISHED));
+    passed.put("title", "전달한 객체 수정");
+    ((com.fasterxml.jackson.databind.node.ObjectNode) version.getSchema()).put("title", "반환된 객체 수정");
+    versions.flush();
+    entityManager.clear();
 
-    assertThatThrownBy(() -> versions.flush())
-        .hasRootCauseInstanceOf(IllegalArgumentException.class);
+    FormVersion loaded = versions.findById(version.getId()).orElseThrow();
+    assertThat(loaded.getSchema().path("title").asText()).isEqualTo("초안");
+    assertThat(loaded.getLockVersion()).isZero();
   }
 
   private Form persistForm() {

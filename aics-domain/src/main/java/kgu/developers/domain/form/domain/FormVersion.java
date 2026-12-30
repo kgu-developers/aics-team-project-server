@@ -60,9 +60,14 @@ public class FormVersion {
     return FormVersion.builder()
         .form(form)
         .version(version)
-        .schema(schema)
+        .schema(schema.deepCopy())
         .status(status)
         .build();
+  }
+
+  // 외부에서 JSON을 직접 수정해 updateSchema의 상태 검사를 우회하지 못하도록 복사본을 반환한다.
+  public JsonNode getSchema() {
+    return schema == null ? null : schema.deepCopy();
   }
 
   public void updateSchema(JsonNode schema) {
@@ -70,7 +75,7 @@ public class FormVersion {
       throw new IllegalStateException("임시 저장 상태의 버전만 스키마를 수정할 수 있습니다.");
     }
     FormSchemaValidator.validate(schema, form == null ? null : form.getId(), version);
-    this.schema = schema;
+    this.schema = schema.deepCopy();
   }
 
   @PrePersist
