@@ -114,6 +114,14 @@ DB나 Redis 설정이 기본값과 다르다면 같은 파일에 `DB_HOST`, `DB_
 처음에는 권한을 부여할 관리자가 없으므로, DB에 등록된 계정 하나를 직접 관리자로 지정합니다.
 아래 학번을 사용할 계정의 학번으로 바꿔 실행하세요. DB 접속 정보도 로컬 설정에 맞춰주세요.
 
+앞 단계에서 Docker로 PostgreSQL을 실행했다면 컨테이너의 `psql`을 사용합니다.
+
+```bash
+docker exec aics-local-postgres psql -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '202699999';"
+```
+
+호스트에 PostgreSQL 클라이언트(`psql`)가 설치되어 있다면 아래 명령을 사용해도 됩니다.
+
 ```bash
 psql -h localhost -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '202699999';"
 ```
