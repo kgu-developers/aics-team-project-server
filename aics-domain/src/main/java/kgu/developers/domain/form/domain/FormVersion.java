@@ -1,0 +1,79 @@
+package kgu.developers.domain.form.domain;
+
+import static jakarta.persistence.EnumType.STRING;
+import static jakarta.persistence.FetchType.LAZY;
+import static jakarta.persistence.GenerationType.IDENTITY;
+import static lombok.AccessLevel.PROTECTED;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.persistence.*;
+import java.time.LocalDateTime;
+import kgu.developers.common.json.JsonConverter;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+@Entity
+@Table(
+    name = "form_version",
+    uniqueConstraints = @UniqueConstraint(
+        name = "uk_form_version_form_version",
+        columnNames = {"form_id", "version"}
+    )
+)
+@Getter
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor(access = PROTECTED)
+public class FormVersion {
+  @Id
+  @GeneratedValue(strategy = IDENTITY)
+  private Long id;
+
+  @ManyToOne(fetch = LAZY, optional = false)
+  @JoinColumn(name = "form_id", nullable = false)
+  private Form form;
+
+  @Column(nullable = false)
+  private int version;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(columnDefinition = "jsonb", nullable = false)
+  private JsonNode schema;
+
+  @Enumerated(STRING)
+  private FormVersionStatus status;
+
+  @Version
+  @Column(name = "lock_version")
+  private Long lockVersion;
+
+  @Column(name = "published_at")
+  private LocalDateTime publishedAt;
+
+  public static FormVersion create(Form form, int version, JsonNode schema, FormVersionStatus status) {
+    FormSchemaValidator.validate(schema, form == null ? null : form.getId(), version);
+    return FormVersion.builder()
+        .form(form)
+        .version(version)
+        .schema(schema)
+        .status(status)
+        .build();
+  }
+
+  public void updateSchema(JsonNode schema) {
+    FormSchemaValidator.validate(schema, form == null ? null : form.getId(), version);
+    this.schema = schema;
+  }
+
+  @PrePersist
+  @PreUpdate
+  private void validateSchema() {
+    FormSchemaValidator.validate(schema, form == null ? null : form.getId(), version);
+    // Hibernate의 JSON 스냅샷과 숫자 노드 타입을 맞춰 불필요한 UPDATE를 방지한다.
+    schema = JsonConverter.parse(schema.toString());
+  }
+}
