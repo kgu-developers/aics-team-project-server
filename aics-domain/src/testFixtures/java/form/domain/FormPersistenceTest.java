@@ -89,6 +89,14 @@ class FormPersistenceTest {
   }
 
   @Test
+  void rejectsVersionWithoutStatus() {
+    Form form = persistForm();
+    assertThatThrownBy(() -> versions.saveAndFlush(
+        FormVersion.create(form, 1, schema(form.getId(), 1, "신청서"), null)))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+  }
+
+  @Test
   void savesAndLoadsVersionWithJsonSchemaAndPublicationTime() {
     Form form = persistForm();
     var schema = schema(form.getId(), 1, "캡스톤 프로젝트 등록");

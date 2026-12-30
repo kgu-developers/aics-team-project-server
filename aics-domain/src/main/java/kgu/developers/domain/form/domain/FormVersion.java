@@ -45,6 +45,7 @@ public class FormVersion {
   private JsonNode schema;
 
   @Enumerated(STRING)
+  @Column(nullable = false, length = 16)
   private FormVersionStatus status;
 
   @Version
