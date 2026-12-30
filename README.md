@@ -109,7 +109,19 @@ DB나 Redis 설정이 기본값과 다르다면 같은 파일에 `DB_HOST`, `DB_
 - 관리자 API: <http://localhost:8081/swagger-ui/index.html>
 - 인증 API: <http://localhost:8082/swagger-ui/index.html>
 
-### 4. 인증과 요청
+### 4. 첫 관리자 설정
+
+처음에는 권한을 부여할 관리자가 없으므로, DB에 등록된 계정 하나를 직접 관리자로 지정합니다.
+아래 학번을 사용할 계정의 학번으로 바꿔 실행하세요. DB 접속 정보도 로컬 설정에 맞춰주세요.
+
+```bash
+psql -h localhost -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '202699999';"
+```
+
+`UPDATE 1`이 출력되면 한 계정에 반영된 것입니다. `UPDATE 0`이면 해당 학번의 계정이 등록되어 있는지 확인하세요.
+이미 로그인한 상태라면 로그아웃 후 다시 로그인해 관리자 권한이 반영된 토큰을 발급받습니다.
+
+### 5. 인증과 요청
 
 학번과 비밀번호로 auth 서버의 `POST /api/v1/auth/login`을 호출하면
 `accessToken`, `refreshToken`이 HttpOnly 쿠키로 발급됩니다.
