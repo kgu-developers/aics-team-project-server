@@ -101,7 +101,7 @@ DB나 Redis 설정이 기본값과 다르다면 같은 파일에 `DB_HOST`, `DB_
 ```
 
 `local` 프로필은 `ddl-auto: update`로 테이블을 생성·변경합니다. 개발용 DB를 연결해서 사용하세요.
-초기 사용자와 수업 데이터는 별도로 준비해야 합니다.
+초기 사용자와 수업 데이터는 자동으로 생성되지 않습니다. 로컬 테스트 계정은 아래 절차로 준비합니다.
 
 실행 후에는 각 서버의 Swagger에서 API를 확인할 수 있습니다.
 
@@ -111,19 +111,53 @@ DB나 Redis 설정이 기본값과 다르다면 같은 파일에 `DB_HOST`, `DB_
 
 ### 4. 첫 관리자 설정
 
-처음에는 권한을 부여할 관리자가 없으므로, DB에 등록된 계정 하나를 직접 관리자로 지정합니다.
-아래 학번을 사용할 계정의 학번으로 바꿔 실행하세요. DB 접속 정보도 로컬 설정에 맞춰주세요.
+사용자 생성 API도 관리자 권한이 필요하므로, 빈 DB에서는 먼저 테스트 계정을 DB에 직접 추가합니다.
+3단계에서 서버를 실행해 테이블이 생성된 뒤, **개발용 로컬 DB에서만** 아래 명령을 실행하세요.
+아래 `<학번>`, `<이메일>`, `<이름>`, `<비밀번호>`, `<전화번호>`를 직접 정한 값으로 바꾸고,
+DB 접속 정보도 로컬 설정에 맞춰주세요. 값에 작은따옴표(`'`)가 들어가면 SQL에서는 `''`로 적습니다.
+
+```bash
+docker exec -i aics-local-postgres psql -U root -d aics -v ON_ERROR_STOP=1 <<'SQL'
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+INSERT INTO "user" (
+    student_number, email, name, password, global_role, phone,
+    password_change_required, created_at, updated_at
+) VALUES (
+    '<학번>', '<이메일>', '<이름>',
+    crypt('<비밀번호>', gen_salt('bf', 10)),
+    'USER', '<전화번호>', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+)
+ON CONFLICT (student_number) DO NOTHING;
+SQL
+```
+
+[PostgreSQL `pgcrypto`](https://www.postgresql.org/docs/current/pgcrypto.html#PGCRYPTO-PASSWORD-HASHING-FUNCS)의
+`crypt` 함수로 입력한 비밀번호를 BCrypt 해시로 저장합니다.
+비밀번호는 UTF-8 기준 72바이트 이하로 정해주세요.
+`<<'SQL'`의 작은따옴표는 입력값이 셸 변수 등으로 해석되는 것을 막으므로 그대로 사용하세요.
+`INSERT 0 1`이면 생성된 것이고, `INSERT 0 0`이면 같은 학번이 이미 있어 건너뛴 것입니다.
+기존 계정의 비밀번호나 삭제 상태는 바꾸지 않으므로, 이미 등록된 계정은 해당 계정의 비밀번호를 사용하세요.
+호스트의 `psql`을 사용한다면 첫 줄을 `psql -h localhost -U root -d aics -v ON_ERROR_STOP=1 <<'SQL'`로 바꿉니다.
+
+`password_change_required`는 비밀번호 변경을 강제할지 나타냅니다.
+위 SQL은 직접 정한 비밀번호로 바로 테스트할 수 있도록 `FALSE`로 생성합니다.
+`TRUE`이면 일반 API가 차단되며, 학생 API 서버의 `PUT /api/v1/users/{학번}/password`로
+`currentPassword`와 새 `password`를 보내 비밀번호를 변경한 뒤 다시 로그인해야 합니다.
+DB 값을 직접 `FALSE`로 바꿔도 기존 JWT에 변경 필요 상태가 남아 있으면 계속 차단되므로 다시 로그인하세요.
+
+계정을 준비한 뒤 관리자 권한을 부여합니다. 기존 계정을 사용한다면 아래 학번을 해당 계정의 학번으로 바꿔주세요.
 
 앞 단계에서 Docker로 PostgreSQL을 실행했다면 컨테이너의 `psql`을 사용합니다.
 
 ```bash
-docker exec aics-local-postgres psql -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '202699999';"
+docker exec aics-local-postgres psql -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '<학번>';"
 ```
 
 호스트에 PostgreSQL 클라이언트(`psql`)가 설치되어 있다면 아래 명령을 사용해도 됩니다.
 
 ```bash
-psql -h localhost -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '202699999';"
+psql -h localhost -U root -d aics -c "UPDATE \"user\" SET global_role = 'ADMIN' WHERE student_number = '<학번>';"
 ```
 
 `UPDATE 1`이 출력되면 한 계정에 반영된 것입니다. `UPDATE 0`이면 해당 학번의 계정이 등록되어 있는지 확인하세요.
